@@ -8,6 +8,8 @@ on:
 jobs:
   matchday-analysis:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -19,7 +21,7 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[postgres]"
 
-      - name: Run Matchday Analysis & Publish
+      - name: Run Matchday Analysis, Update Weekly Pool & Publish
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -29,3 +31,11 @@ jobs:
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
         run: betting-agent run-analysis --publish
+
+      - name: Publish updated weekly_pool.json to GitHub Pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/data/weekly_pool.json
+          git diff --staged --quiet || git commit -m "chore: update matchday weekly pool"
+          git push

@@ -19,6 +19,7 @@ from betting_agent.ingestion.understat import fetch_understat_season_xg
 from betting_agent.ingestion.weather import fetch_stadium_weather
 from betting_agent.models.predictor import MatchPredictor
 from betting_agent.strategy.portfolio import BetCandidate, build_portfolio, extract_candidates
+from betting_agent.strategy.weekly_builder import build_weekly_pool_payload, save_weekly_pool
 from betting_agent.telegram_pub.client import TelegramPublisher
 from betting_agent.telegram_pub.formatter import format_pick_message, format_settlement_recap
 
@@ -138,11 +139,30 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
     ).fit(finished)
 
     all_candidates: list[BetCandidate] = []
+    matches_summary: list[dict] = []
     for m in scheduled:
         pred = predictor.predict(m["home_team"], m["away_team"])
         all_candidates.extend(
             extract_candidates(m, pred, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
         )
+        matches_summary.append(
+            {
+                "match_id": int(m["id"]),
+                "league": str(m["league_code"]),
+                "match_date": str(m["match_date"]),
+                "match": f"{m['home_team']} - {m['away_team']}",
+                "xg": f"{pred.expected_home_goals:.2f}-{pred.expected_away_goals:.2f}",
+                "prob_1": round(pred.prob_home * 100, 1),
+                "prob_x": round(pred.prob_draw * 100, 1),
+                "prob_2": round(pred.prob_away * 100, 1),
+                "prob_over25": round(pred.prob_over25 * 100, 1),
+            }
+        )
+
+    # Save pre-computed weekly pool for zero-API-cost Telegram group bot queries
+    weekly_payload = build_weekly_pool_payload(all_candidates, matches_summary=matches_summary)
+    pool_path = save_weekly_pool(weekly_payload, output_dir="docs")
+    print(f"[WEEKLY POOL] Saved {len(matches_summary)} matches & {len(weekly_payload['presets'])} presets to {pool_path}")
 
     portfolio = build_portfolio(all_candidates, cfg=cfg)
     if not portfolio:

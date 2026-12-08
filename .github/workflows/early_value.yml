@@ -8,6 +8,8 @@ on:
 jobs:
   early-value:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -24,7 +26,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: betting-agent ingest-history
 
-      - name: Run Early Value Analysis & Publish
+      - name: Run Early Value Analysis, Build Weekly Pool & Publish
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -33,3 +35,11 @@ jobs:
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
         run: betting-agent run-analysis --publish
+
+      - name: Publish updated weekly_pool.json to GitHub Pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/data/weekly_pool.json
+          git diff --staged --quiet || git commit -m "chore: update weekly slip pool"
+          git push

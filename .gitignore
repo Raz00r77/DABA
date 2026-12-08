@@ -16,7 +16,6 @@ dist/
 *.sqlite3
 data/raw/
 data/processed/
-docs/data/
 
 # Secrets
 .env
