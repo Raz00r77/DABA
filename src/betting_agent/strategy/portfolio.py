@@ -1,0 +1,231 @@
+"""Portfolio Engine: Value Filter, Singole +EV, Raddoppio Analitico, and Schedina Smart."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from betting_agent.config import StrategyConfig
+from betting_agent.models.devig import compute_ev, min_acceptable_odds
+from betting_agent.models.predictor import MatchPrediction
+from betting_agent.strategy.kelly import fractional_kelly_stake
+
+
+@dataclass
+class BetCandidate:
+    match_id: int
+    league_code: str
+    match_date: str
+    home_team: str
+    away_team: str
+    market: str
+    selection: str
+    odds: float
+    model_prob: float
+    ev: float
+    min_odds: float
+    expected_home_goals: float
+    expected_away_goals: float
+
+
+@dataclass
+class PortfolioPick:
+    pick_type: str  # SINGLE | RADDOPPIO | SCHEDINA
+    legs: list[BetCandidate]
+    total_odds: float
+    min_acceptable_odds: float
+    model_prob: float
+    expected_value: float
+    stake_units: float
+    risk_flag: str = "OK"
+    rationale: str = ""
+
+
+def extract_candidates(
+    match_row: dict[str, Any],
+    pred: MatchPrediction,
+    ev_buffer: float = 0.02,
+) -> list[BetCandidate]:
+    """Extract all priced market candidates for a single match."""
+    candidates: list[BetCandidate] = []
+    market_odds = [
+        ("1X2", "HOME", match_row.get("odds_home")),
+        ("1X2", "DRAW", match_row.get("odds_draw")),
+        ("1X2", "AWAY", match_row.get("odds_away")),
+        ("TOTALS", "OVER_2.5", match_row.get("odds_over25")),
+        ("TOTALS", "UNDER_2.5", match_row.get("odds_under25")),
+    ]
+    # Derive Double Chance fair-ish proxy odds if 1X2 odds exist
+    oh, od, oa = match_row.get("odds_home"), match_row.get("odds_draw"), match_row.get("odds_away")
+    if oh and od and oh > 1.0 and od > 1.0:
+        dc_1x = round(1.0 / (1.0 / float(oh) + 1.0 / float(od)) * 0.96, 2)
+        if dc_1x > 1.05:
+            market_odds.append(("DOUBLE_CHANCE", "1X", dc_1x))
+    if od and oa and od > 1.0 and oa > 1.0:
+        dc_x2 = round(1.0 / (1.0 / float(od) + 1.0 / float(oa)) * 0.96, 2)
+        if dc_x2 > 1.05:
+            market_odds.append(("DOUBLE_CHANCE", "X2", dc_x2))
+
+    for market, sel, odds_val in market_odds:
+        if not odds_val or float(odds_val) <= 1.05:
+            continue
+        odds_f = float(odds_val)
+        p_mod = pred.get_market_prob(market, sel)
+        if p_mod <= 0.0:
+            continue
+        ev = compute_ev(p_mod, odds_f)
+        candidates.append(
+            BetCandidate(
+                match_id=int(match_row["id"]),
+                league_code=str(match_row["league_code"]),
+                match_date=str(match_row["match_date"]),
+                home_team=str(match_row["home_team"]),
+                away_team=str(match_row["away_team"]),
+                market=market,
+                selection=sel,
+                odds=round(odds_f, 2),
+                model_prob=round(p_mod, 4),
+                ev=round(ev, 4),
+                min_odds=min_acceptable_odds(p_mod, ev_buffer=ev_buffer),
+                expected_home_goals=pred.expected_home_goals,
+                expected_away_goals=pred.expected_away_goals,
+            )
+        )
+    return candidates
+
+
+def build_portfolio(
+    all_candidates: list[BetCandidate],
+    cfg: StrategyConfig,
+    bankroll_units: float = 100.0,
+) -> list[PortfolioPick]:
+    """Select uncorrelated Singles (+EV), Raddoppio, and Schedina Smart respecting exposure caps."""
+    picks: list[PortfolioPick] = []
+    max_exposure_units = bankroll_units * cfg.portfolio.max_daily_exposure_pct
+    used_exposure = 0.0
+    used_match_ids_singles: set[int] = set()
+
+    # 1. Singles (+EV) sorted by EV descending
+    vf = cfg.value_filter
+    single_pool = [
+        c for c in all_candidates
+        if c.ev >= vf.min_ev_single
+        and vf.min_odds_single <= c.odds <= vf.max_odds_single
+        and c.model_prob >= vf.min_model_prob_single
+    ]
+    single_pool.sort(key=lambda c: c.ev, reverse=True)
+
+    for c in single_pool:
+        if len(picks) >= cfg.portfolio.max_singles_per_day:
+            break
+        if c.match_id in used_match_ids_singles:
+            continue
+        stake_frac = fractional_kelly_stake(
+            model_prob=c.model_prob,
+            decimal_odds=c.odds,
+            kelly_fraction=cfg.portfolio.kelly_fraction,
+            max_stake_pct=cfg.portfolio.max_stake_single_pct,
+            min_stake_pct=cfg.portfolio.min_stake_single_pct,
+        )
+        stake_units = round(bankroll_units * stake_frac, 2)
+        if stake_units <= 0.0:
+            continue
+        if used_exposure + stake_units > max_exposure_units:
+            continue
+
+        used_match_ids_singles.add(c.match_id)
+        used_exposure += stake_units
+        picks.append(
+            PortfolioPick(
+                pick_type="SINGLE",
+                legs=[c],
+                total_odds=c.odds,
+                min_acceptable_odds=c.min_odds,
+                model_prob=c.model_prob,
+                expected_value=c.ev,
+                stake_units=stake_units,
+            )
+        )
+
+    # Helper to pick best leg per distinct match
+    best_per_match: dict[int, BetCandidate] = {}
+    for c in all_candidates:
+        prev = best_per_match.get(c.match_id)
+        if prev is None or c.ev > prev.ev:
+            best_per_match[c.match_id] = c
+
+    # 2. Raddoppio Analitico (2 high-prob independent legs)
+    if cfg.raddoppio.enabled:
+        rad_pool = [
+            c for c in best_per_match.values()
+            if c.model_prob >= cfg.raddoppio.min_leg_prob and c.ev >= cfg.raddoppio.min_leg_ev
+        ]
+        rad_pool.sort(key=lambda c: (c.ev + 0.3 * c.model_prob), reverse=True)
+        chosen: list[BetCandidate] = []
+        for c in rad_pool:
+            if len(chosen) < cfg.raddoppio.legs:
+                chosen.append(c)
+        if len(chosen) == cfg.raddoppio.legs:
+            tot_odds = round(chosen[0].odds * chosen[1].odds, 2)
+            tot_prob = round(chosen[0].model_prob * chosen[1].model_prob, 4)
+            tot_ev = round(compute_ev(tot_prob, tot_odds), 4)
+            stake_units = round(bankroll_units * cfg.raddoppio.fixed_stake_pct, 2)
+            if (
+                cfg.raddoppio.target_odds_min <= tot_odds <= cfg.raddoppio.target_odds_max
+                and tot_ev >= 0.0
+                and used_exposure + stake_units <= max_exposure_units
+            ):
+                used_exposure += stake_units
+                picks.append(
+                    PortfolioPick(
+                        pick_type="RADDOPPIO",
+                        legs=chosen,
+                        total_odds=tot_odds,
+                        min_acceptable_odds=min_acceptable_odds(tot_prob, ev_buffer=0.01),
+                        model_prob=tot_prob,
+                        expected_value=tot_ev,
+                        stake_units=stake_units,
+                    )
+                )
+
+    # 3. Schedina Smart (3-5 low-variance uncorrelated legs)
+    if cfg.schedina_smart.enabled:
+        sch_pool = [
+            c for c in best_per_match.values()
+            if c.model_prob >= cfg.schedina_smart.min_leg_prob and c.ev >= cfg.schedina_smart.min_leg_ev
+        ]
+        sch_pool.sort(key=lambda c: c.ev, reverse=True)
+        legs: list[BetCandidate] = []
+        tot_odds = 1.0
+        tot_prob = 1.0
+        for c in sch_pool:
+            if len(legs) >= cfg.schedina_smart.max_legs:
+                break
+            if tot_odds * c.odds > cfg.schedina_smart.target_odds_max and len(legs) >= cfg.schedina_smart.min_legs:
+                break
+            legs.append(c)
+            tot_odds *= c.odds
+            tot_prob *= c.model_prob
+
+        tot_odds = round(tot_odds, 2)
+        tot_prob = round(tot_prob, 4)
+        tot_ev = round(compute_ev(tot_prob, tot_odds), 4)
+        stake_units = round(bankroll_units * cfg.schedina_smart.fixed_stake_pct, 2)
+        if (
+            len(legs) >= cfg.schedina_smart.min_legs
+            and cfg.schedina_smart.target_odds_min <= tot_odds <= cfg.schedina_smart.target_odds_max
+            and used_exposure + stake_units <= max_exposure_units
+        ):
+            picks.append(
+                PortfolioPick(
+                    pick_type="SCHEDINA",
+                    legs=legs,
+                    total_odds=tot_odds,
+                    min_acceptable_odds=min_acceptable_odds(tot_prob, ev_buffer=0.0),
+                    model_prob=tot_prob,
+                    expected_value=tot_ev,
+                    stake_units=stake_units,
+                )
+            )
+
+    return picks

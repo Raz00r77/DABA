@@ -1,0 +1,17 @@
+# Budget API Free Tier & Pianificazione Serverless
+
+apis:
+  the_odds_api:
+    monthly_credit_limit: 500
+    reserve_credits: 40
+    regions: "eu"
+    markets: "h2h,totals"
+  api_football:
+    daily_request_limit: 100
+    reserve_requests: 10
+  open_meteo:
+    enabled: true
+
+telegram:
+  disclaimer: "⚠️ Analisi statistiche a scopo informativo (+18). Nessuna garanzia di vincita. Gioca responsabilmente e rispetta il tuo bankroll."
+  bankroll_base_units: 100.0

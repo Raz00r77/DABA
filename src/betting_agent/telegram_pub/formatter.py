@@ -1,0 +1,83 @@
+"""HTML message formatters for Telegram Channel broadcasts."""
+
+from __future__ import annotations
+
+import html
+from typing import Any
+
+from betting_agent.agent.schemas import DeepAnalysisReport
+from betting_agent.strategy.portfolio import PortfolioPick
+
+DEFAULT_DISCLAIMER = (
+    "⚠️ <i>Analisi statistiche a scopo informativo (+18). "
+    "Nessuna garanzia di vincita. Gioca responsabilmente.</i>"
+)
+
+
+def format_pick_message(
+    pick: PortfolioPick,
+    report: DeepAnalysisReport | None = None,
+    disclaimer: str = DEFAULT_DISCLAIMER,
+) -> str:
+    header_map = {
+        "SINGLE": "🎯 <b>SINGOLA VALUE (+EV)</b>",
+        "RADDOPPIO": "⚡ <b>RADDOPPIO ANALITICO</b>",
+        "SCHEDINA": "🎟 <b>SCHEDINA SMART</b>",
+    }
+    header = header_map.get(pick.pick_type, f"📊 <b>{html.escape(pick.pick_type)}</b>")
+    ev_pct = pick.expected_value * 100.0
+
+    lines = [header, ""]
+    for idx, leg in enumerate(pick.legs, start=1):
+        prefix = f"{idx}. " if len(pick.legs) > 1 else ""
+        match_lbl = html.escape(f"{leg.home_team} vs {leg.away_team}")
+        mkt_lbl = html.escape(f"{leg.market} · {leg.selection}")
+        lines.append(
+            f"{prefix}⚽ <b>{match_lbl}</b> [<code>{html.escape(leg.league_code)}</code>]\n"
+            f"   📌 Giocata: <b>{mkt_lbl}</b> @ <b>{leg.odds:.2f}</b> "
+            f"(Prob: {leg.model_prob * 100:.1f}%)"
+        )
+
+    lines.append("")
+    lines.append(
+        f"💰 Quota Totale: <b>{pick.total_odds:.2f}</b> | "
+        f"Quota Min. ADM: <b>{pick.min_acceptable_odds:.2f}</b>"
+    )
+    lines.append(
+        f"📈 Edge Stimato: <b>{ev_pct:+.1f}% EV</b> | "
+        f"Stake: <b>{pick.stake_units:.2f}u</b> (su 100u)"
+    )
+
+    if report:
+        lines.append(
+            f"🛡 Rischio: <b>{html.escape(report.risk_flag)}</b> | "
+            f"Confidenza: <b>{html.escape(report.confidence_label)}</b>"
+        )
+        if report.key_factors:
+            lines.append("")
+            lines.append("🔍 <b>Fattori Chiave:</b>")
+            for f in report.key_factors:
+                lines.append(f"• {html.escape(f)}")
+        if report.rationale_it:
+            lines.append(f"\n🧠 <i>{html.escape(report.rationale_it)}</i>")
+
+    lines.append("")
+    lines.append(disclaimer)
+    return "\n".join(lines)
+
+
+def format_settlement_recap(summary: dict[str, Any], disclaimer: str = DEFAULT_DISCLAIMER) -> str:
+    lines = [
+        "📊 <b>REPORT TRASPARENZA &amp; PERFORMANCE</b>",
+        "",
+        f"✅ Vinte: <b>{summary.get('wins', 0)}</b> | ❌ Perse: <b>{summary.get('losses', 0)}</b> "
+        f"(Win Rate: <b>{summary.get('win_rate_pct', 0.0):.1f}%</b>)",
+        f"💵 Profitto Netto: <b>{summary.get('total_pnl_units', 0.0):+.2f}u</b> "
+        f"su {summary.get('total_staked_units', 0.0):.2f}u giocate",
+        f"📈 Yield (ROI): <b>{summary.get('yield_pct', 0.0):+.2f}%</b> | "
+        f"CLV Medio: <b>{summary.get('avg_clv_pct', 0.0):+.2f}%</b>",
+        f"⏳ In corso: <b>{summary.get('pending_picks', 0)}</b>",
+        "",
+        disclaimer,
+    ]
+    return "\n".join(lines)

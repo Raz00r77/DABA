@@ -1,0 +1,35 @@
+name: Early Value Scan (Thu & Fri)
+
+on:
+  schedule:
+    - cron: "0 10 * * 4,5" # Giovedì e Venerdì alle 10:00 UTC (11:00/12:00 IT)
+  workflow_dispatch:
+
+jobs:
+  early-value:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -e ".[postgres]"
+
+      - name: Ingest latest historical stats & Proxy-xG
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: betting-agent ingest-history
+
+      - name: Run Early Value Analysis & Publish
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+        run: betting-agent run-analysis --publish

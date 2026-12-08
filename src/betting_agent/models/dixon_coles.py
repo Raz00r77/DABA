@@ -1,0 +1,243 @@
+"""Dixon-Coles Bivariate Poisson model with exponential time-decay and xG blending."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+
+def _parse_date(date_str: str) -> datetime:
+    return datetime.strptime(date_str[:10], "%Y-%m-%d")
+
+
+def _tau(x: int, y: int, lam: float, mu: float, rho: float) -> float:
+    if x == 0 and y == 0:
+        return max(1e-6, 1.0 - lam * mu * rho)
+    if x == 0 and y == 1:
+        return max(1e-6, 1.0 + lam * rho)
+    if x == 1 and y == 0:
+        return max(1e-6, 1.0 + mu * rho)
+    if x == 1 and y == 1:
+        return max(1e-6, 1.0 - rho)
+    return 1.0
+
+
+def _poisson_pmf(k: int, lam: float) -> float:
+    if lam <= 0.0:
+        return 1.0 if k == 0 else 0.0
+    return math.exp(-lam + k * math.log(lam) - math.lgamma(k + 1))
+
+
+@dataclass
+class DixonColesPrediction:
+    expected_home_goals: float
+    expected_away_goals: float
+    prob_home: float
+    prob_draw: float
+    prob_away: float
+    prob_1x: float
+    prob_x2: float
+    prob_12: float
+    prob_over15: float
+    prob_over25: float
+    prob_under25: float
+    prob_under35: float
+    prob_btts_yes: float
+    prob_btts_no: float
+
+
+@dataclass
+class DixonColesModel:
+    half_life_days: float = 180.0
+    xg_blend_weight: float = 0.65
+    l2_reg: float = 0.05
+    max_goals: int = 8
+
+    attack: dict[str, float] = field(default_factory=dict)
+    defense: dict[str, float] = field(default_factory=dict)
+    home_adv: float = 0.25
+    rho: float = -0.08
+    avg_goal_rate: float = 1.30
+
+    def fit(self, matches: list[dict[str, Any]], as_of_date: str | None = None) -> "DixonColesModel":
+        finished = [
+            m for m in matches
+            if m.get("home_goals") is not None and m.get("away_goals") is not None
+        ]
+        if len(finished) < 20:
+            return self
+
+        ref_dt = _parse_date(as_of_date) if as_of_date else max(_parse_date(m["match_date"]) for m in finished)
+        decay_rate = math.log(2.0) / max(1.0, self.half_life_days)
+
+        teams = sorted({m["home_team"] for m in finished} | {m["away_team"] for m in finished})
+        idx = {t: i for i, t in enumerate(teams)}
+        n_teams = len(teams)
+
+        # Precompute effective goals (blending real goals with xG / Proxy-xG) and time weights
+        prepared: list[tuple[int, int, float, float, int, int, float]] = []
+        total_w = 0.0
+        total_g = 0.0
+        for m in finished:
+            dt = _parse_date(m["match_date"])
+            days_ago = max(0.0, (ref_dt - dt).days)
+            w = math.exp(-decay_rate * days_ago)
+            hg_real = int(m["home_goals"])
+            ag_real = int(m["away_goals"])
+            if m.get("home_xg") is not None and m.get("away_xg") is not None:
+                alpha = self.xg_blend_weight
+                hg_eff = (1.0 - alpha) * hg_real + alpha * float(m["home_xg"])
+                ag_eff = (1.0 - alpha) * ag_real + alpha * float(m["away_xg"])
+            else:
+                hg_eff = float(hg_real)
+                ag_eff = float(ag_real)
+
+            prepared.append((idx[m["home_team"]], idx[m["away_team"]], hg_eff, ag_eff, hg_real, ag_real, w))
+            total_w += w
+            total_g += w * (hg_eff + ag_eff) * 0.5
+
+        self.avg_goal_rate = max(0.5, total_g / max(1e-6, total_w))
+        base_log = math.log(self.avg_goal_rate)
+
+        try:
+            import numpy as np  # type: ignore
+            from scipy.optimize import minimize  # type: ignore
+
+            x0 = np.zeros(2 * n_teams + 2, dtype=float)
+            x0[-2] = 0.25  # home_adv
+            x0[-1] = -0.07  # rho
+
+            def nll(params: Any) -> float:
+                att = params[:n_teams]
+                dfn = params[n_teams : 2 * n_teams]
+                ha = params[-2]
+                rho_val = params[-1]
+                # Mean-center attack to remove identifiability shift
+                att_c = att - np.mean(att)
+                loss = 0.0
+                for hi, ai, hg_e, ag_e, hg_r, ag_r, w in prepared:
+                    lam = math.exp(max(-3.0, min(3.0, base_log + att_c[hi] + dfn[ai] + ha)))
+                    mu = math.exp(max(-3.0, min(3.0, base_log + att_c[ai] + dfn[hi])))
+                    tau_val = _tau(hg_r, ag_r, lam, mu, rho_val)
+                    ll = (
+                        hg_e * math.log(lam) - lam
+                        + ag_e * math.log(mu) - mu
+                        + math.log(tau_val)
+                    )
+                    loss -= w * ll
+                reg = self.l2_reg * float(np.sum(att_c ** 2) + np.sum(dfn ** 2))
+                return loss + reg
+
+            bounds = [(-1.8, 1.8)] * (2 * n_teams) + [(-0.5, 0.8), (-0.25, 0.25)]
+            res = minimize(nll, x0, method="L-BFGS-B", bounds=bounds, options={"maxiter": 120})
+            att_final = res.x[:n_teams] - float(np.mean(res.x[:n_teams]))
+            dfn_final = res.x[n_teams : 2 * n_teams]
+            self.home_adv = float(res.x[-2])
+            self.rho = float(res.x[-1])
+            self.attack = {t: float(att_final[i]) for i, t in enumerate(teams)}
+            self.defense = {t: float(dfn_final[i]) for i, t in enumerate(teams)}
+        except ImportError:
+            # Zero-dependency iterative IRLS / coordinate gradient updates
+            att = [0.0] * n_teams
+            dfn = [0.0] * n_teams
+            ha = 0.22
+            lr = 0.015
+
+            for _ in range(35):
+                g_att = [0.0] * n_teams
+                g_dfn = [0.0] * n_teams
+                g_ha = 0.0
+                for hi, ai, hg_e, ag_e, _, _, w in prepared:
+                    lam = math.exp(max(-2.5, min(2.5, base_log + att[hi] + dfn[ai] + ha)))
+                    mu = math.exp(max(-2.5, min(2.5, base_log + att[ai] + dfn[hi])))
+                    d_lam = w * (hg_e - lam)
+                    d_mu = w * (ag_e - mu)
+                    g_att[hi] += d_lam
+                    g_dfn[ai] += d_lam
+                    g_ha += d_lam
+                    g_att[ai] += d_mu
+                    g_dfn[hi] += d_mu
+
+                for i in range(n_teams):
+                    att[i] = max(-1.5, min(1.5, att[i] + lr * (g_att[i] - self.l2_reg * att[i])))
+                    dfn[i] = max(-1.5, min(1.5, dfn[i] + lr * (g_dfn[i] - self.l2_reg * dfn[i])))
+                mean_att = sum(att) / n_teams
+                att = [a - mean_att for a in att]
+                ha = max(-0.2, min(0.6, ha + lr * 0.2 * g_ha))
+
+            self.home_adv = ha
+            self.rho = -0.07
+            self.attack = {t: att[i] for i, t in enumerate(teams)}
+            self.defense = {t: dfn[i] for i, t in enumerate(teams)}
+
+        return self
+
+    def predict(self, home_team: str, away_team: str) -> DixonColesPrediction:
+        base_log = math.log(max(0.5, self.avg_goal_rate))
+        att_h = self.attack.get(home_team, 0.0)
+        def_h = self.defense.get(home_team, 0.0)
+        att_a = self.attack.get(away_team, 0.0)
+        def_a = self.defense.get(away_team, 0.0)
+
+        lam = math.exp(max(-2.5, min(2.5, base_log + att_h + def_a + self.home_adv)))
+        mu = math.exp(max(-2.5, min(2.5, base_log + att_a + def_h)))
+
+        p_home = 0.0
+        p_draw = 0.0
+        p_away = 0.0
+        p_over15 = 0.0
+        p_over25 = 0.0
+        p_under35 = 0.0
+        p_btts = 0.0
+        total_mass = 0.0
+
+        for hg in range(self.max_goals + 1):
+            px = _poisson_pmf(hg, lam)
+            for ag in range(self.max_goals + 1):
+                py = _poisson_pmf(ag, mu)
+                p = px * py * _tau(hg, ag, lam, mu, self.rho)
+                total_mass += p
+                if hg > ag:
+                    p_home += p
+                elif hg == ag:
+                    p_draw += p
+                else:
+                    p_away += p
+
+                tot = hg + ag
+                if tot > 1:
+                    p_over15 += p
+                if tot > 2:
+                    p_over25 += p
+                if tot < 4:
+                    p_under35 += p
+                if hg > 0 and ag > 0:
+                    p_btts += p
+
+        if total_mass > 0:
+            p_home /= total_mass
+            p_draw /= total_mass
+            p_away /= total_mass
+            p_over15 /= total_mass
+            p_over25 /= total_mass
+            p_under35 /= total_mass
+            p_btts /= total_mass
+
+        return DixonColesPrediction(
+            expected_home_goals=round(lam, 4),
+            expected_away_goals=round(mu, 4),
+            prob_home=round(p_home, 5),
+            prob_draw=round(p_draw, 5),
+            prob_away=round(p_away, 5),
+            prob_1x=round(p_home + p_draw, 5),
+            prob_x2=round(p_draw + p_away, 5),
+            prob_12=round(p_home + p_away, 5),
+            prob_over15=round(p_over15, 5),
+            prob_over25=round(p_over25, 5),
+            prob_under25=round(1.0 - p_over25, 5),
+            prob_under35=round(p_under35, 5),
+            prob_btts_yes=round(p_btts, 5),
+            prob_btts_no=round(1.0 - p_btts, 5),
+        )

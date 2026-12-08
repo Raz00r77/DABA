@@ -1,0 +1,438 @@
+"""Zero-dependency SQLite/Postgres repository store for serverless & local runs."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS leagues (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    country TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    has_real_xg INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS teams (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    canonical_name TEXT UNIQUE NOT NULL,
+    league_code TEXT NOT NULL,
+    elo_rating REAL NOT NULL DEFAULT 1500.0
+);
+
+CREATE TABLE IF NOT EXISTS matches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    league_code TEXT NOT NULL,
+    season TEXT NOT NULL,
+    match_date TEXT NOT NULL,
+    home_team TEXT NOT NULL,
+    away_team TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'SCHEDULED',
+    home_goals INTEGER,
+    away_goals INTEGER,
+    home_xg REAL,
+    away_xg REAL,
+    is_proxy_xg INTEGER NOT NULL DEFAULT 0,
+    home_shots INTEGER,
+    away_shots INTEGER,
+    home_shots_on_target INTEGER,
+    away_shots_on_target INTEGER,
+    home_corners INTEGER,
+    away_corners INTEGER,
+    home_yellow INTEGER,
+    away_yellow INTEGER,
+    odds_home REAL,
+    odds_draw REAL,
+    odds_away REAL,
+    odds_over25 REAL,
+    odds_under25 REAL,
+    sharp_home REAL,
+    sharp_draw REAL,
+    sharp_away REAL,
+    external_fixture_id TEXT,
+    UNIQUE(league_code, season, match_date, home_team, away_team)
+);
+
+CREATE TABLE IF NOT EXISTS odds_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id INTEGER NOT NULL,
+    captured_at TEXT NOT NULL,
+    bookmaker TEXT NOT NULL,
+    market TEXT NOT NULL,
+    selection TEXT NOT NULL,
+    odds REAL NOT NULL,
+    FOREIGN KEY(match_id) REFERENCES matches(id)
+);
+
+CREATE TABLE IF NOT EXISTS predictions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    model_version TEXT NOT NULL,
+    prob_home REAL NOT NULL,
+    prob_draw REAL NOT NULL,
+    prob_away REAL NOT NULL,
+    prob_over25 REAL NOT NULL,
+    prob_btts REAL NOT NULL,
+    expected_home_goals REAL NOT NULL,
+    expected_away_goals REAL NOT NULL,
+    FOREIGN KEY(match_id) REFERENCES matches(id)
+);
+
+CREATE TABLE IF NOT EXISTS picks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    pick_type TEXT NOT NULL,
+    total_odds REAL NOT NULL,
+    min_acceptable_odds REAL NOT NULL,
+    model_prob REAL NOT NULL,
+    expected_value REAL NOT NULL,
+    stake_units REAL NOT NULL,
+    risk_flag TEXT NOT NULL DEFAULT 'OK',
+    rationale TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    pnl_units REAL NOT NULL DEFAULT 0.0,
+    clv_pct REAL,
+    telegram_message_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS pick_legs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pick_id INTEGER NOT NULL,
+    match_id INTEGER NOT NULL,
+    market TEXT NOT NULL,
+    selection TEXT NOT NULL,
+    odds REAL NOT NULL,
+    model_prob REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    FOREIGN KEY(pick_id) REFERENCES picks(id),
+    FOREIGN KEY(match_id) REFERENCES matches(id)
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    telegram_user_id INTEGER UNIQUE NOT NULL,
+    username TEXT,
+    tier TEXT NOT NULL DEFAULT 'FREE',
+    bankroll_eur REAL NOT NULL DEFAULT 100.0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS api_budget_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    called_at TEXT NOT NULL,
+    credits_used INTEGER NOT NULL DEFAULT 1,
+    endpoint TEXT NOT NULL DEFAULT ''
+);
+"""
+
+
+@dataclass
+class MatchRecord:
+    league_code: str
+    season: str
+    match_date: str  # ISO YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS
+    home_team: str
+    away_team: str
+    status: str = "FINISHED"
+    home_goals: int | None = None
+    away_goals: int | None = None
+    home_xg: float | None = None
+    away_xg: float | None = None
+    is_proxy_xg: bool = False
+    home_shots: int | None = None
+    away_shots: int | None = None
+    home_shots_on_target: int | None = None
+    away_shots_on_target: int | None = None
+    home_corners: int | None = None
+    away_corners: int | None = None
+    home_yellow: int | None = None
+    away_yellow: int | None = None
+    odds_home: float | None = None
+    odds_draw: float | None = None
+    odds_away: float | None = None
+    odds_over25: float | None = None
+    odds_under25: float | None = None
+    sharp_home: float | None = None
+    sharp_draw: float | None = None
+    sharp_away: float | None = None
+    external_fixture_id: str | None = None
+    id: int | None = None
+
+
+class BettingStore:
+    """Lightweight persistent store backed by SQLite (or Neon PostgreSQL via SQLAlchemy)."""
+
+    def __init__(self, db_path: str | Path = "data/betting_agent.db") -> None:
+        if str(db_path).startswith("sqlite:///"):
+            db_path = str(db_path).replace("sqlite:///", "", 1)
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(self.db_path))
+        self.conn.row_factory = sqlite3.Row
+        self.init_schema()
+
+    def init_schema(self) -> None:
+        self.conn.executescript(SCHEMA_SQL)
+        self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()
+
+    def upsert_match(self, m: MatchRecord) -> int:
+        cur = self.conn.execute(
+            """
+            INSERT INTO matches (
+                league_code, season, match_date, home_team, away_team, status,
+                home_goals, away_goals, home_xg, away_xg, is_proxy_xg,
+                home_shots, away_shots, home_shots_on_target, away_shots_on_target,
+                home_corners, away_corners, home_yellow, away_yellow,
+                odds_home, odds_draw, odds_away, odds_over25, odds_under25,
+                sharp_home, sharp_draw, sharp_away, external_fixture_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(league_code, season, match_date, home_team, away_team) DO UPDATE SET
+                status = excluded.status,
+                home_goals = COALESCE(excluded.home_goals, matches.home_goals),
+                away_goals = COALESCE(excluded.away_goals, matches.away_goals),
+                home_xg = COALESCE(excluded.home_xg, matches.home_xg),
+                away_xg = COALESCE(excluded.away_xg, matches.away_xg),
+                is_proxy_xg = CASE WHEN excluded.home_xg IS NOT NULL THEN excluded.is_proxy_xg ELSE matches.is_proxy_xg END,
+                home_shots = COALESCE(excluded.home_shots, matches.home_shots),
+                away_shots = COALESCE(excluded.away_shots, matches.away_shots),
+                home_shots_on_target = COALESCE(excluded.home_shots_on_target, matches.home_shots_on_target),
+                away_shots_on_target = COALESCE(excluded.away_shots_on_target, matches.away_shots_on_target),
+                odds_home = COALESCE(excluded.odds_home, matches.odds_home),
+                odds_draw = COALESCE(excluded.odds_draw, matches.odds_draw),
+                odds_away = COALESCE(excluded.odds_away, matches.odds_away),
+                odds_over25 = COALESCE(excluded.odds_over25, matches.odds_over25),
+                odds_under25 = COALESCE(excluded.odds_under25, matches.odds_under25),
+                sharp_home = COALESCE(excluded.sharp_home, matches.sharp_home),
+                sharp_draw = COALESCE(excluded.sharp_draw, matches.sharp_draw),
+                sharp_away = COALESCE(excluded.sharp_away, matches.sharp_away)
+            RETURNING id
+            """,
+            (
+                m.league_code, m.season, m.match_date, m.home_team, m.away_team, m.status,
+                m.home_goals, m.away_goals, m.home_xg, m.away_xg, int(m.is_proxy_xg),
+                m.home_shots, m.away_shots, m.home_shots_on_target, m.away_shots_on_target,
+                m.home_corners, m.away_corners, m.home_yellow, m.away_yellow,
+                m.odds_home, m.odds_draw, m.odds_away, m.odds_over25, m.odds_under25,
+                m.sharp_home, m.sharp_draw, m.sharp_away, m.external_fixture_id,
+            ),
+        )
+        row = cur.fetchone()
+        self.conn.commit()
+        return int(row[0])
+
+    def bulk_upsert_matches(self, matches: list[MatchRecord]) -> int:
+        count = 0
+        for m in matches:
+            self.upsert_match(m)
+            count += 1
+        return count
+
+    def get_matches(
+        self,
+        league_code: str | None = None,
+        status: str | None = None,
+        order_asc: bool = True,
+    ) -> list[dict[str, Any]]:
+        query = "SELECT * FROM matches WHERE 1=1"
+        params: list[Any] = []
+        if league_code:
+            query += " AND league_code = ?"
+            params.append(league_code)
+        if status:
+            query += " AND status = ?"
+            params.append(status)
+        query += f" ORDER BY match_date {'ASC' if order_asc else 'DESC'}, id ASC"
+        rows = self.conn.execute(query, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def log_api_call(self, provider: str, credits_used: int = 1, endpoint: str = "") -> None:
+        self.conn.execute(
+            "INSERT INTO api_budget_log (provider, called_at, credits_used, endpoint) VALUES (?, ?, ?, ?)",
+            (provider, datetime.now(timezone.utc).isoformat(), credits_used, endpoint),
+        )
+        self.conn.commit()
+
+    def get_api_credits_used(self, provider: str, since_iso: str) -> int:
+        row = self.conn.execute(
+            "SELECT COALESCE(SUM(credits_used), 0) FROM api_budget_log WHERE provider = ? AND called_at >= ?",
+            (provider, since_iso),
+        ).fetchone()
+        return int(row[0]) if row else 0
+
+    def save_pick(
+        self,
+        pick_type: str,
+        total_odds: float,
+        min_acceptable_odds: float,
+        model_prob: float,
+        expected_value: float,
+        stake_units: float,
+        risk_flag: str,
+        rationale: str,
+        legs: list[dict[str, Any]],
+    ) -> int:
+        cur = self.conn.execute(
+            """
+            INSERT INTO picks (
+                created_at, pick_type, total_odds, min_acceptable_odds,
+                model_prob, expected_value, stake_units, risk_flag, rationale
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                datetime.now(timezone.utc).isoformat(),
+                pick_type,
+                total_odds,
+                min_acceptable_odds,
+                model_prob,
+                expected_value,
+                stake_units,
+                risk_flag,
+                rationale,
+            ),
+        )
+        pick_id = int(cur.fetchone()[0])
+        for leg in legs:
+            self.conn.execute(
+                """
+                INSERT INTO pick_legs (pick_id, match_id, market, selection, odds, model_prob)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    pick_id,
+                    leg["match_id"],
+                    leg["market"],
+                    leg["selection"],
+                    leg["odds"],
+                    leg["model_prob"],
+                ),
+            )
+        self.conn.commit()
+        return pick_id
+
+    def settle_pending_picks(self) -> dict[str, int]:
+        """Settle PENDING picks whose underlying matches have FINISHED."""
+        pending = self.conn.execute(
+            "SELECT * FROM picks WHERE status = 'PENDING'"
+        ).fetchall()
+        settled_won = 0
+        settled_lost = 0
+
+        for pick in pending:
+            legs = self.conn.execute(
+                """
+                SELECT pl.*, m.status AS match_status, m.home_goals, m.away_goals
+                FROM pick_legs pl
+                JOIN matches m ON m.id = pl.match_id
+                WHERE pl.pick_id = ?
+                """,
+                (pick["id"],),
+            ).fetchall()
+            if not legs or any(leg["match_status"] != "FINISHED" for leg in legs):
+                continue
+
+            all_won = True
+            for leg in legs:
+                won = _evaluate_leg(
+                    leg["market"],
+                    leg["selection"],
+                    leg["home_goals"],
+                    leg["away_goals"],
+                )
+                leg_status = "WON" if won else "LOST"
+                self.conn.execute(
+                    "UPDATE pick_legs SET status = ? WHERE id = ?",
+                    (leg_status, leg["id"]),
+                )
+                if not won:
+                    all_won = False
+
+            if all_won:
+                pnl = round(pick["stake_units"] * (pick["total_odds"] - 1.0), 4)
+                status = "WON"
+                settled_won += 1
+            else:
+                pnl = round(-pick["stake_units"], 4)
+                status = "LOST"
+                settled_lost += 1
+
+            self.conn.execute(
+                "UPDATE picks SET status = ?, pnl_units = ? WHERE id = ?",
+                (status, pnl, pick["id"]),
+            )
+        self.conn.commit()
+        return {"won": settled_won, "lost": settled_lost}
+
+    def get_performance_summary(self) -> dict[str, Any]:
+        rows = self.conn.execute(
+            "SELECT * FROM picks ORDER BY created_at ASC"
+        ).fetchall()
+        picks = [dict(r) for r in rows]
+        settled = [p for p in picks if p["status"] in ("WON", "LOST")]
+        total_staked = sum(p["stake_units"] for p in settled)
+        total_pnl = sum(p["pnl_units"] for p in settled)
+        wins = sum(1 for p in settled if p["status"] == "WON")
+        yield_pct = (total_pnl / total_staked * 100.0) if total_staked > 0 else 0.0
+        win_rate = (wins / len(settled) * 100.0) if settled else 0.0
+        clvs = [p["clv_pct"] for p in settled if p["clv_pct"] is not None]
+        avg_clv = (sum(clvs) / len(clvs)) if clvs else 0.0
+
+        return {
+            "total_picks": len(picks),
+            "settled_picks": len(settled),
+            "pending_picks": len(picks) - len(settled),
+            "wins": wins,
+            "losses": len(settled) - wins,
+            "win_rate_pct": round(win_rate, 2),
+            "total_staked_units": round(total_staked, 2),
+            "total_pnl_units": round(total_pnl, 2),
+            "yield_pct": round(yield_pct, 2),
+            "avg_clv_pct": round(avg_clv, 2),
+            "picks": picks,
+        }
+
+
+def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:
+    total = hg + ag
+    m = market.upper()
+    s = selection.upper()
+    if m == "1X2":
+        if s == "HOME":
+            return hg > ag
+        if s == "DRAW":
+            return hg == ag
+        if s == "AWAY":
+            return hg < ag
+    if m == "DOUBLE_CHANCE":
+        if s == "1X":
+            return hg >= ag
+        if s == "X2":
+            return hg <= ag
+        if s == "12":
+            return hg != ag
+    if m == "TOTALS":
+        if s == "OVER_2.5":
+            return total > 2.5
+        if s == "UNDER_2.5":
+            return total < 2.5
+        if s == "OVER_1.5":
+            return total > 1.5
+        if s == "UNDER_3.5":
+            return total < 3.5
+    if m == "BTTS":
+        if s == "YES":
+            return hg > 0 and ag > 0
+        if s == "NO":
+            return hg == 0 or ag == 0
+    return False

@@ -1,0 +1,31 @@
+name: Matchday Pre-Match Analysis (Sat, Sun, Mon)
+
+on:
+  schedule:
+    - cron: "30 9 * * 6,0,1" # Sabato, Domenica, Lunedì alle 09:30 UTC
+  workflow_dispatch:
+
+jobs:
+  matchday-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -e ".[postgres]"
+
+      - name: Run Matchday Analysis & Publish
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+        run: betting-agent run-analysis --publish

@@ -1,0 +1,41 @@
+name: Post-Match Settlement & Dashboard Deploy
+
+on:
+  schedule:
+    - cron: "0 23 * * *" # Ogni notte alle 23:00 UTC
+  workflow_dispatch:
+
+jobs:
+  settle-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -e ".[postgres]"
+
+      - name: Update match results, settle picks & build dashboard
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+        run: |
+          betting-agent ingest-history
+          betting-agent settle --publish
+          betting-agent build-dashboard --out docs
+
+      - name: Commit updated static dashboard (GitHub Pages)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/
+          git diff --staged --quiet || git commit -m "chore: update settlement dashboard"
+          git push

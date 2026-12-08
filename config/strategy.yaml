@@ -1,0 +1,46 @@
+# Parametri quantitativi per Value Betting, Kelly Staking e Generazione Schedine
+
+model:
+  dixon_coles_half_life_days: 180.0
+  xg_blend_weight: 0.65            # 65% xG (o Proxy-xG), 35% Gol reali
+  dixon_coles_weight_in_ensemble: 0.60
+  ml_weight_in_ensemble: 0.40
+  devig_method: "shin"               # "shin" o "power"
+
+value_filter:
+  min_ev_single: 0.035               # +3.5% EV minimo per Singole Value
+  min_ev_min_odds_buffer: 0.02       # +2.0% EV residuo per calcolare la Quota Minima Giocabile ADM
+  min_odds_single: 1.45
+  max_odds_single: 4.50
+  min_model_prob_single: 0.25
+
+portfolio:
+  kelly_fraction: 0.25               # Quarter-Kelly per contenere il drawdown
+  max_stake_single_pct: 0.03         # Cap 3% del bankroll per singola
+  min_stake_single_pct: 0.005        # Minimo 0.5% (0.5 unità su base 100u)
+  max_daily_exposure_pct: 0.10       # Esposizione massima giornaliera 10%
+  max_singles_per_day: 4
+
+raddoppio:
+  enabled: true
+  legs: 2
+  min_leg_prob: 0.60                 # Alta probabilità per gamba
+  min_leg_ev: -0.01                  # Tolleranza minima ma combinata >= +0.5% EV
+  target_odds_min: 1.85
+  target_odds_max: 2.50
+  fixed_stake_pct: 0.0125            # 1.25% del bankroll
+
+schedina_smart:
+  enabled: true
+  min_legs: 3
+  max_legs: 5
+  min_leg_prob: 0.55
+  min_leg_ev: -0.02
+  target_odds_min: 3.20
+  target_odds_max: 7.50
+  fixed_stake_pct: 0.005             # 0.5% (intrattenimento disciplinato)
+
+agent:
+  model_name: "gemini-2.5-flash"
+  max_candidates_per_run: 8          # Risparmia quota free tier analizzando solo i migliori +EV
+  allow_stake_reduction_on_risk: true

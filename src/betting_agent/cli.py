@@ -1,0 +1,260 @@
+"""Unified CLI for local runs and GitHub Actions serverless workflows."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from betting_agent.agent.deep_analyst import analyze_pick_with_agent
+from betting_agent.backtest.simulator import run_walk_forward_backtest
+from betting_agent.config import get_env_settings, get_leagues_config, get_strategy_config
+from betting_agent.dashboard_gen.build import build_static_dashboard
+from betting_agent.db.store import BettingStore, MatchRecord
+from betting_agent.ingestion.football_data import fetch_football_data_season
+from betting_agent.ingestion.odds_api import TheOddsApiClient
+from betting_agent.ingestion.proxy_xg import ProxyXGModel
+from betting_agent.ingestion.rss_news import fetch_team_news_snippets
+from betting_agent.ingestion.understat import fetch_understat_season_xg
+from betting_agent.ingestion.weather import fetch_stadium_weather
+from betting_agent.models.predictor import MatchPredictor
+from betting_agent.strategy.portfolio import BetCandidate, build_portfolio, extract_candidates
+from betting_agent.telegram_pub.client import TelegramPublisher
+from betting_agent.telegram_pub.formatter import format_pick_message, format_settlement_recap
+
+
+def cmd_init_db(store: BettingStore) -> None:
+    store.init_schema()
+    print(f"Database initialized at: {store.db_path}")
+
+
+def cmd_ingest_history(store: BettingStore) -> None:
+    leagues = get_leagues_config(only_enabled=True)
+    total_matches = 0
+    for lg in leagues:
+        for season in lg.seasons_to_fetch:
+            try:
+                records = fetch_football_data_season(lg.football_data_code, season)
+            except Exception as exc:
+                print(f"[WARN] Football-Data {lg.code} {season}: {exc}")
+                continue
+
+            if lg.has_real_xg and lg.understat_slug:
+                try:
+                    xg_rows = fetch_understat_season_xg(lg.understat_slug, season)
+                    xg_map = {(x.match_date, x.home_team, x.away_team): x for x in xg_rows}
+                    for r in records:
+                        hit = xg_map.get((r.match_date, r.home_team, r.away_team))
+                        if hit:
+                            r.home_xg = hit.home_xg
+                            r.away_xg = hit.away_xg
+                            r.is_proxy_xg = False
+                except Exception as exc:
+                    print(f"[WARN] Understat {lg.code} {season}: {exc}")
+
+            total_matches += store.bulk_upsert_matches(records)
+            print(f"[OK] Ingested {len(records)} matches for {lg.name} ({season})")
+
+    # Train Proxy-xG on real xG matches (Serie A) and impute missing xG (Serie B)
+    all_matches = store.get_matches(status="FINISHED")
+    proxy = ProxyXGModel().fit(all_matches)
+    imputed = 0
+    for m in all_matches:
+        if m.get("home_xg") is None:
+            pred_xg = proxy.predict_match(m)
+            if pred_xg:
+                store.conn.execute(
+                    "UPDATE matches SET home_xg = ?, away_xg = ?, is_proxy_xg = 1 WHERE id = ?",
+                    (pred_xg[0], pred_xg[1], m["id"]),
+                )
+                imputed += 1
+    store.conn.commit()
+    print(f"[DONE] Total ingested: {total_matches} | Proxy-xG imputed: {imputed}")
+
+
+def cmd_backtest(store: BettingStore, league_code: str = "ALL") -> None:
+    cfg = get_strategy_config()
+    matches = store.get_matches(status="FINISHED")
+    res = run_walk_forward_backtest(
+        matches,
+        league_code=league_code,
+        min_ev=cfg.value_filter.min_ev_single,
+        kelly_fraction=cfg.portfolio.kelly_fraction,
+        max_stake_pct=cfg.portfolio.max_stake_single_pct,
+    )
+    print(f"=== Walk-Forward Backtest ({res.league_code}) ===")
+    print(f"Matches evaluated : {res.total_matches_evaluated}")
+    print(f"Total bets        : {res.total_bets} (W: {res.wins} / L: {res.losses}, WR: {res.win_rate_pct}%)")
+    print(f"Staked / PnL      : {res.total_staked_units}u / {res.total_pnl_units:+.2f}u")
+    print(f"Yield (ROI)       : {res.yield_pct:+.2f}%")
+    print(f"Avg CLV           : {res.avg_clv_pct:+.2f}%")
+    print(f"Brier / Log-Loss  : {res.brier_score_1x2} / {res.log_loss_1x2}")
+    print(f"Max Drawdown      : {res.max_drawdown_pct:.2f}% | Final Bankroll: {res.final_bankroll_units:.2f}u")
+
+
+def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
+    env = get_env_settings()
+    cfg = get_strategy_config()
+    leagues = get_leagues_config(only_enabled=True)
+
+    # 1. Fetch live odds if API key is present
+    if env.the_odds_api_key:
+        odds_client = TheOddsApiClient(api_key=env.the_odds_api_key, store=store)
+        for lg in leagues:
+            try:
+                quotes = odds_client.fetch_league_odds(lg.odds_api_key, lg.code)
+                for q in quotes:
+                    store.upsert_match(
+                        MatchRecord(
+                            league_code=lg.code,
+                            season="live",
+                            match_date=q.commence_time[:10],
+                            home_team=q.home_team,
+                            away_team=q.away_team,
+                            status="SCHEDULED",
+                            odds_home=q.best_home,
+                            odds_draw=q.best_draw,
+                            odds_away=q.best_away,
+                            odds_over25=q.best_over25,
+                            odds_under25=q.best_under25,
+                            sharp_home=q.sharp_home,
+                            sharp_draw=q.sharp_draw,
+                            sharp_away=q.sharp_away,
+                        )
+                    )
+            except Exception as exc:
+                print(f"[WARN] Odds fetch failed for {lg.code}: {exc}")
+
+    # 2. Fit quantitative model on finished matches
+    finished = store.get_matches(status="FINISHED")
+    scheduled = store.get_matches(status="SCHEDULED")
+    if not scheduled:
+        print("No scheduled matches with odds found.")
+        return
+
+    predictor = MatchPredictor(
+        half_life_days=cfg.model.dixon_coles_half_life_days,
+        xg_blend_weight=cfg.model.xg_blend_weight,
+    ).fit(finished)
+
+    all_candidates: list[BetCandidate] = []
+    for m in scheduled:
+        pred = predictor.predict(m["home_team"], m["away_team"])
+        all_candidates.extend(
+            extract_candidates(m, pred, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
+        )
+
+    portfolio = build_portfolio(all_candidates, cfg=cfg)
+    if not portfolio:
+        print("No +EV picks met the strict threshold today.")
+        return
+
+    publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
+    for pick in portfolio[: cfg.agent.max_candidates_per_run]:
+        primary_leg = pick.legs[0]
+        weather = fetch_stadium_weather(primary_leg.home_team)
+        news = fetch_team_news_snippets([primary_leg.home_team, primary_leg.away_team])
+        report = analyze_pick_with_agent(
+            pick=pick,
+            weather_summary=weather.summary if weather else None,
+            news_snippets=news,
+            gemini_api_key=env.gemini_api_key,
+            model_name=cfg.agent.model_name,
+        )
+        if report.risk_flag == "NO_BET":
+            print(f"[SKIP] Agent flagged NO_BET on {primary_leg.home_team} vs {primary_leg.away_team}")
+            continue
+        if report.risk_flag == "REDUCE_STAKE":
+            pick.stake_units = round(pick.stake_units * report.stake_multiplier, 2)
+
+        pick_id = store.save_pick(
+            pick_type=pick.pick_type,
+            total_odds=pick.total_odds,
+            min_acceptable_odds=pick.min_acceptable_odds,
+            model_prob=pick.model_prob,
+            expected_value=pick.expected_value,
+            stake_units=pick.stake_units,
+            risk_flag=report.risk_flag,
+            rationale=report.rationale_it,
+            legs=[
+                {
+                    "match_id": leg.match_id,
+                    "market": leg.market,
+                    "selection": leg.selection,
+                    "odds": leg.odds,
+                    "model_prob": leg.model_prob,
+                }
+                for leg in pick.legs
+            ],
+        )
+        msg = format_pick_message(pick, report=report)
+        print(f"[PICK #{pick_id}] {pick.pick_type} @ {pick.total_odds} (EV {pick.expected_value*100:+.1f}%)")
+        if publish:
+            msg_id = publisher.send_message(msg, dashboard_url=env.dashboard_url)
+            if msg_id:
+                store.conn.execute("UPDATE picks SET telegram_message_id = ? WHERE id = ?", (msg_id, pick_id))
+                store.conn.commit()
+
+
+def cmd_settle(store: BettingStore, publish: bool = False) -> None:
+    res = store.settle_pending_picks()
+    summary = store.get_performance_summary()
+    print(f"[SETTLE] Won: {res['won']} | Lost: {res['lost']} | Yield: {summary['yield_pct']:+.2f}%")
+    if publish and (res["won"] > 0 or res["lost"] > 0):
+        env = get_env_settings()
+        publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
+        publisher.send_message(format_settlement_recap(summary), dashboard_url=env.dashboard_url)
+
+
+def cmd_build_dashboard(store: BettingStore, output_dir: str = "docs") -> None:
+    summary = store.get_performance_summary()
+    index_path = build_static_dashboard(summary, output_dir=output_dir)
+    print(f"[DASHBOARD] Built static dashboard at {index_path}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="betting-agent", description="Deep Analysis Betting Agent CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("init-db", help="Initialize database schema")
+    sub.add_parser("ingest-history", help="Download historical Serie A/B data & impute Proxy-xG")
+
+    bt = sub.add_parser("backtest", help="Run chronological Walk-Forward backtest")
+    bt.add_argument("--league", default="ALL", help="League code (I1, I2, or ALL)")
+
+    an = sub.add_parser("run-analysis", help="Run quantitative + AI analysis on upcoming matches")
+    an.add_argument("--publish", action="store_true", help="Publish picks to Telegram channel")
+
+    st = sub.add_parser("settle", help="Settle pending picks and optionally post recap")
+    st.add_argument("--publish", action="store_true", help="Publish settlement recap to Telegram")
+
+    db_cmd = sub.add_parser("build-dashboard", help="Build static GitHub Pages dashboard")
+    db_cmd.add_argument("--out", default="docs", help="Output directory (default: docs)")
+
+    args = parser.parse_args(argv)
+    env = get_env_settings()
+    store = BettingStore(env.database_url)
+    try:
+        if args.command == "init-db":
+            cmd_init_db(store)
+        elif args.command == "ingest-history":
+            cmd_ingest_history(store)
+        elif args.command == "backtest":
+            cmd_backtest(store, league_code=args.league)
+        elif args.command == "run-analysis":
+            cmd_run_analysis(store, publish=args.publish)
+        elif args.command == "settle":
+            cmd_settle(store, publish=args.publish)
+        elif args.command == "build-dashboard":
+            cmd_build_dashboard(store, output_dir=args.out)
+    finally:
+        store.close()
+    return 0
+
+
+def app() -> None:
+    sys.exit(main())
+
+
+if __name__ == "__main__":
+    app()
