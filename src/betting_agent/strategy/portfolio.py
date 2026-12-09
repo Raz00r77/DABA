@@ -105,6 +105,15 @@ def extract_candidates(
     return candidates
 
 
+def _match_identity(c: BetCandidate) -> tuple[str, str, str, str]:
+    return (
+        c.league_code.upper(),
+        c.match_date[:10],
+        c.home_team.strip().lower(),
+        c.away_team.strip().lower(),
+    )
+
+
 def build_portfolio(
     all_candidates: list[BetCandidate],
     cfg: StrategyConfig,
@@ -115,7 +124,7 @@ def build_portfolio(
     picks: list[PortfolioPick] = []
     max_exposure_units = bankroll_units * cfg.portfolio.max_daily_exposure_pct
     used_exposure = 0.0
-    used_match_ids_singles: set[int] = set()
+    used_match_ids_singles: set[tuple[str, str, str, str]] = set()
 
     # 1. Singles (+EV) sorted by EV descending
     vf = cfg.value_filter
@@ -138,7 +147,8 @@ def build_portfolio(
     for c in single_pool:
         if len(picks) >= cfg.portfolio.max_singles_per_day:
             break
-        if c.match_id in used_match_ids_singles:
+        m_key = _match_identity(c)
+        if m_key in used_match_ids_singles:
             continue
         stake_mult = 1.0
         if meta_allocator is not None:
@@ -159,7 +169,7 @@ def build_portfolio(
         if used_exposure + stake_units > max_exposure_units:
             continue
 
-        used_match_ids_singles.add(c.match_id)
+        used_match_ids_singles.add(m_key)
         used_exposure += stake_units
         picks.append(
             PortfolioPick(
@@ -173,14 +183,15 @@ def build_portfolio(
             )
         )
 
-    # Helper to pick best leg per distinct match (reject anomalous EV > max_ev_single)
-    best_per_match: dict[int, BetCandidate] = {}
+    # Helper to pick best leg per distinct logical match (reject anomalous EV > max_ev_single)
+    best_per_match: dict[tuple[str, str, str, str], BetCandidate] = {}
     for c in all_candidates:
         if c.ev > vf.max_ev_single:
             continue
-        prev = best_per_match.get(c.match_id)
+        m_key = _match_identity(c)
+        prev = best_per_match.get(m_key)
         if prev is None or c.ev > prev.ev:
-            best_per_match[c.match_id] = c
+            best_per_match[m_key] = c
 
     # 2. Raddoppio Analitico (2 high-prob independent legs)
     if cfg.raddoppio.enabled:

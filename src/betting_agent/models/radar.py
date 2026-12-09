@@ -133,14 +133,15 @@ def compute_value_and_trap_radar(
         match_badges.setdefault(s["match_id"], "🔥 SHARP STEAM")
 
     # 1. Sharp Money vs Soft Odds (where Pinnacle fair prob confirms +EV, bounded <= +25% EV)
-    seen_sharp_matches: set[int] = set()
+    seen_sharp_matches: set[tuple[str, str, str, str]] = set()
     for c in sorted(candidates, key=lambda x: x.ev, reverse=True):
         if c.ev > 0.25:
             continue
         if (c.match_id, c.market.upper(), c.selection.upper()) in steam_data["blocked_keys"]:
             continue
         m = scheduled_by_id.get(c.match_id)
-        if not m or c.match_id in seen_sharp_matches:
+        m_key = (c.league_code.upper(), c.match_date[:10], c.home_team.strip().lower(), c.away_team.strip().lower())
+        if not m or m_key in seen_sharp_matches:
             continue
 
         sh, sd, sa = m.get("sharp_home"), m.get("sharp_draw"), m.get("sharp_away")
@@ -151,7 +152,7 @@ def compute_value_and_trap_radar(
             sharp_edge_pct = round(compute_ev(p_sharp, c.odds) * 100.0, 2)
 
         if (sharp_edge_pct is not None and sharp_edge_pct >= 1.5) or c.ev >= 0.06:
-            seen_sharp_matches.add(c.match_id)
+            seen_sharp_matches.add(m_key)
             match_badges.setdefault(c.match_id, "💎 SHARP VALUE")
             sharp_signals.append(
                 {
@@ -168,12 +169,13 @@ def compute_value_and_trap_radar(
             break
 
     # 2. Trap Alerts: heavy public favorites (odds <= 1.65) with negative model xG EV <= -5%
-    seen_trap_matches: set[int] = set()
+    seen_trap_matches: set[tuple[str, str, str, str]] = set()
     for c in candidates:
-        if c.match_id in seen_trap_matches:
+        m_key = (c.league_code.upper(), c.match_date[:10], c.home_team.strip().lower(), c.away_team.strip().lower())
+        if m_key in seen_trap_matches:
             continue
         if c.market == "1X2" and c.selection in ("HOME", "AWAY") and c.odds <= 1.65 and c.ev <= -0.05:
-            seen_trap_matches.add(c.match_id)
+            seen_trap_matches.add(m_key)
             match_badges.setdefault(c.match_id, "⚠️ TRAP ALERT")
             trap_alerts.append(
                 {

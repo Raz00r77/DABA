@@ -15,6 +15,15 @@ def _candidate_key(leg: BetCandidate) -> str:
     return f"{leg.match_id}:{leg.market}:{leg.selection}"
 
 
+def _match_identity(leg: BetCandidate) -> tuple[str, str, str, str]:
+    return (
+        leg.league_code.upper(),
+        leg.match_date[:10],
+        leg.home_team.strip().lower(),
+        leg.away_team.strip().lower(),
+    )
+
+
 def _tag_score_adjustment(leg: BetCandidate, tags: list[str]) -> float:
     adj = 0.0
     if "TURNOVER_ALERT" in tags or "KEY_INJURY" in tags:
@@ -93,19 +102,20 @@ def _build_slip_from_pool(
     )
 
     chosen: list[BetCandidate] = []
-    used_matches: set[int] = set()
+    used_matches: set[tuple[str, str, str, str]] = set()
     tot_odds = 1.0
     tot_prob = 1.0
 
     for c in filtered:
         if len(chosen) >= target_legs:
             break
-        if c.match_id in used_matches:
+        m_key = _match_identity(c)
+        if m_key in used_matches:
             continue
         if chosen and (tot_odds * c.odds) > max_odds_total:
             continue
         chosen.append(c)
-        used_matches.add(c.match_id)
+        used_matches.add(m_key)
         tot_odds *= c.odds
         tot_prob *= c.model_prob
 
@@ -149,11 +159,12 @@ def build_weekly_pool_payload(
         reverse=True,
     )
     singles: list[dict[str, Any]] = []
-    seen_matches: set[int] = set()
+    seen_matches: set[tuple[str, str, str, str]] = set()
     for c in singles_raw:
-        if c.match_id in seen_matches:
+        m_key = _match_identity(c)
+        if m_key in seen_matches:
             continue
-        seen_matches.add(c.match_id)
+        seen_matches.add(m_key)
         stake_pct = min(0.03, max(0.01, round(c.ev * 0.25, 4)))
         item = _leg_dict(c, reasons, badges, tags_map)
         item["recommended_stake_pct"] = stake_pct
@@ -169,11 +180,12 @@ def build_weekly_pool_payload(
         reverse=True,
     )
     ranked_candidates: list[dict[str, Any]] = []
-    seen_ranked_matches: set[int] = set()
+    seen_ranked_matches: set[tuple[str, str, str, str]] = set()
     for c in ranked_raw:
-        if c.match_id in seen_ranked_matches:
+        m_key = _match_identity(c)
+        if m_key in seen_ranked_matches:
             continue
-        seen_ranked_matches.add(c.match_id)
+        seen_ranked_matches.add(m_key)
         ranked_candidates.append(_leg_dict(c, reasons, badges, tags_map))
         if len(ranked_candidates) >= 16:
             break

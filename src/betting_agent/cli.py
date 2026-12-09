@@ -44,6 +44,27 @@ from betting_agent.telegram_pub.formatter import (
 )
 
 
+def _deduplicate_scheduled_matches(scheduled: list[dict]) -> list[dict]:
+    """Keep at most one row per (league_code, match_date, home_team, away_team), preferring non-'live' season and latest id."""
+    best: dict[tuple[str, str, str, str], dict] = {}
+    for m in scheduled:
+        key = (
+            str(m.get("league_code", "")).upper(),
+            str(m.get("match_date", ""))[:10],
+            str(m.get("home_team", "")).strip().lower(),
+            str(m.get("away_team", "")).strip().lower(),
+        )
+        prev = best.get(key)
+        if prev is None:
+            best[key] = m
+            continue
+        cur_score = (1 if str(m.get("season") or "") != "live" else 0, int(m.get("id") or 0))
+        prev_score = (1 if str(prev.get("season") or "") != "live" else 0, int(prev.get("id") or 0))
+        if cur_score > prev_score:
+            best[key] = m
+    return list(best.values())
+
+
 def cmd_init_db(store: BettingStore) -> None:
     store.init_schema()
     print(f"Database initialized at: {store.db_path}")
@@ -168,7 +189,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
     # 2. Fit quantitative model on finished matches
     finished = store.get_matches(status="FINISHED")
-    scheduled = store.get_matches(status="SCHEDULED")
+    scheduled = _deduplicate_scheduled_matches(store.get_matches(status="SCHEDULED"))
     if not scheduled:
         print("No scheduled matches with odds found.")
         return

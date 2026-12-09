@@ -3,11 +3,37 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from betting_agent.strategy.portfolio import BetCandidate
+from betting_agent.config import get_strategy_config
+from betting_agent.strategy.portfolio import BetCandidate, build_portfolio
 from betting_agent.strategy.weekly_builder import build_weekly_pool_payload, save_weekly_pool
 
 
 class TestWeeklyPoolBuilder(unittest.TestCase):
+    def test_dedup_same_fixture_with_distinct_match_ids(self):
+        # Simulate duplicate DB rows (e.g. season='live' id=101 vs season='2627' id=202)
+        candidates = [
+            BetCandidate(101, "UEL", "2026-12-10", "Milan", "Sunderland", "1X2", "HOME", 1.83, 0.68, 0.244, 1.50, 2.44, 0.88),
+            BetCandidate(202, "UEL", "2026-12-10", "Milan", "Sunderland", "1X2", "HOME", 1.82, 0.68, 0.238, 1.49, 2.44, 0.88),
+            BetCandidate(301, "I1", "2026-12-12", "Cagliari", "Venezia", "TOTALS", "OVER_2.5", 2.14, 0.57, 0.22, 1.78, 1.74, 1.68),
+            BetCandidate(302, "I1", "2026-12-12", "Cagliari", "Venezia", "TOTALS", "OVER_2.5", 2.10, 0.57, 0.197, 1.78, 1.74, 1.68),
+            BetCandidate(401, "E0", "2026-12-12", "Fulham", "Brentford", "1X2", "HOME", 2.20, 0.52, 0.144, 1.95, 1.74, 1.54),
+        ]
+        payload = build_weekly_pool_payload(candidates, matches_summary=[])
+        for name, slip in payload["presets"].items():
+            if not slip:
+                continue
+            matches = [leg["match"] for leg in slip["legs"]]
+            self.assertEqual(len(matches), len(set(matches)), f"Duplicate fixture name in {name}: {matches}")
+        single_matches = [s["match"] for s in payload["singles"]]
+        self.assertEqual(len(single_matches), len(set(single_matches)))
+        ranked_matches = [r["match"] for r in payload["ranked_candidates"]]
+        self.assertEqual(len(ranked_matches), len(set(ranked_matches)))
+
+        cfg = get_strategy_config()
+        picks = build_portfolio(candidates, cfg=cfg)
+        single_picks = [p.legs[0].home_team for p in picks if p.pick_type == "SINGLE"]
+        self.assertEqual(len(single_picks), len(set(single_picks)))
+
     def test_weekly_pool_presets_and_no_duplicate_matches(self):
         candidates = [
             BetCandidate(1, "I1", "2026-03-14", "Inter", "Lecce", "1X2", "HOME", 1.50, 0.72, 0.08, 1.42, 2.2, 0.6),
