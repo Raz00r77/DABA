@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from betting_agent.models.devig import compute_clv_pct, compute_ev, devig
-from betting_agent.models.predictor import MatchPredictor
+from betting_agent.models.predictor import MatchPredictor, apply_market_shrinkage
+from betting_agent.models.residual_ml import ResidualAlphaModel
 from betting_agent.strategy.kelly import fractional_kelly_stake
 
 
@@ -41,6 +42,12 @@ def run_walk_forward_backtest(
     initial_bankroll: float = 100.0,
     half_life_days: float = 180.0,
     xg_blend_weight: float = 0.65,
+    attack_half_life_days: float | None = None,
+    defense_half_life_days: float | None = None,
+    enable_temperature_calibration: bool = False,
+    market_shrinkage_weight: float = 0.0,
+    uncertainty_penalty_z: float = 0.0,
+    enable_residual_ml: bool = False,
 ) -> BacktestResult:
     """Simulate chronological walk-forward prediction & +EV betting."""
     ordered = sorted(
@@ -74,9 +81,18 @@ def run_walk_forward_backtest(
 
     predictor = MatchPredictor(
         half_life_days=half_life_days,
+        attack_half_life_days=attack_half_life_days,
+        defense_half_life_days=defense_half_life_days,
         xg_blend_weight=xg_blend_weight,
+        enable_temperature_calibration=enable_temperature_calibration,
     )
     predictor.fit(ordered[:warmup_matches], as_of_date=ordered[warmup_matches]["match_date"])
+
+    residual_model: ResidualAlphaModel | None = None
+    if enable_residual_ml:
+        residual_model = ResidualAlphaModel(min_training_matches=min(100, warmup_matches)).fit(
+            ordered[:warmup_matches]
+        )
 
     bankroll = initial_bankroll
     peak_bankroll = initial_bankroll
@@ -97,11 +113,22 @@ def run_walk_forward_backtest(
     for i in range(warmup_matches, len(ordered)):
         if (i - warmup_matches) > 0 and (i - warmup_matches) % retrain_every == 0:
             predictor.fit(ordered[:i], as_of_date=ordered[i]["match_date"])
+            if residual_model is not None:
+                residual_model.fit(ordered[:i])
 
         m = ordered[i]
         hg = int(m["home_goals"])
         ag = int(m["away_goals"])
-        pred = predictor.predict(m["home_team"], m["away_team"])
+        pred = predictor.predict(
+            m["home_team"],
+            m["away_team"],
+            match_league_code=str(m.get("league_code", "")),
+            match_date=str(m["match_date"]),
+        )
+        if residual_model is not None and residual_model.is_fitted:
+            pred = residual_model.adjust_prediction(pred, m, ordered[:i])
+        if market_shrinkage_weight > 0.0:
+            pred = apply_market_shrinkage(pred, m, market_weight=market_shrinkage_weight)
 
         # Calibration metrics on 1X2
         y_h = 1.0 if hg > ag else 0.0
@@ -141,6 +168,8 @@ def run_walk_forward_backtest(
                 decimal_odds=odds,
                 kelly_fraction=kelly_fraction,
                 max_stake_pct=max_stake_pct,
+                uncertainty=pred.uncertainty,
+                uncertainty_penalty_z=uncertainty_penalty_z,
             )
             stake = round(bankroll * stake_frac, 4)
             if stake <= 0.0:

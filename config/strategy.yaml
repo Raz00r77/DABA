@@ -2,6 +2,10 @@
 
 model:
   dixon_coles_half_life_days: 180.0
+  attack_half_life_days: 150.0
+  defense_half_life_days: 240.0
+  enable_temperature_calibration: true
+  uncertainty_penalty_z: 0.50
   xg_blend_weight: 0.65            # 65% xG (o Proxy-xG), 35% Gol reali
   dixon_coles_weight_in_ensemble: 0.60
   ml_weight_in_ensemble: 0.40
@@ -47,6 +51,17 @@ agent:
   model_name: "gemini-3.5-flash-lite"
   max_candidates_per_run: 8          # Risparmia quota free tier analizzando solo i migliori +EV
   allow_stake_reduction_on_risk: true
+
+residual_ml:
+  enabled: false                     # Default OFF finche' il gate live/walk-forward non batte la baseline
+  max_shift: 0.04
+  min_training_matches: 150
+
+meta_allocation:
+  enabled: true
+  min_settled_picks: 30
+  neg_clv_ev_bump: 0.015
+  pos_clv_stake_boost: 1.15
 
 league_overrides:
   I1:

@@ -18,6 +18,7 @@ from betting_agent.backtest.tuner import tune_league_parameters
 from betting_agent.config import get_env_settings, get_leagues_config, get_strategy_config
 from betting_agent.dashboard_gen.build import build_static_dashboard
 from betting_agent.db.store import BettingStore, MatchRecord, infer_season_code
+from betting_agent.ingestion.api_football import ApiFootballClient
 from betting_agent.ingestion.football_data import fetch_football_data_season
 from betting_agent.ingestion.odds_api import TheOddsApiClient
 from betting_agent.ingestion.proxy_xg import ProxyXGModel
@@ -25,7 +26,9 @@ from betting_agent.ingestion.rss_news import fetch_team_news_snippets
 from betting_agent.ingestion.understat import fetch_understat_season_xg
 from betting_agent.ingestion.weather import fetch_stadium_weather
 from betting_agent.models.predictor import MatchPredictor, apply_market_shrinkage
-from betting_agent.models.radar import compute_value_and_trap_radar
+from betting_agent.models.radar import compute_steam_divergence, compute_value_and_trap_radar
+from betting_agent.models.residual_ml import ResidualAlphaModel
+from betting_agent.strategy.meta_allocator import MetaAllocator
 from betting_agent.strategy.portfolio import BetCandidate, build_portfolio, extract_candidates
 from betting_agent.strategy.rag_context import build_rag_context, save_rag_context
 from betting_agent.strategy.weekly_builder import build_weekly_pool_payload, save_weekly_pool
@@ -173,17 +176,32 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     league_strengths = {lg.code: lg.league_strength for lg in get_leagues_config(only_enabled=False)}
     predictor = MatchPredictor(
         half_life_days=cfg.model.dixon_coles_half_life_days,
+        attack_half_life_days=cfg.model.attack_half_life_days,
+        defense_half_life_days=cfg.model.defense_half_life_days,
         xg_blend_weight=cfg.model.xg_blend_weight,
         league_strengths=league_strengths,
+        enable_temperature_calibration=cfg.model.enable_temperature_calibration,
     ).fit(finished)
+
+    residual_model: ResidualAlphaModel | None = None
+    if cfg.residual_ml.enabled:
+        residual_model = ResidualAlphaModel(
+            min_training_matches=cfg.residual_ml.min_training_matches,
+        ).fit(finished)
 
     all_candidates: list[BetCandidate] = []
     matches_summary: list[dict] = []
     total_predictions = 0
+    velocity_by_match: dict[int, dict] = {}
+    scheduled_by_id = {int(m["id"]): m for m in scheduled}
+
     for m in scheduled:
         m_id = int(m["id"])
         if m_id not in snapshotted_match_ids:
             total_odds_snapshots += store.ensure_match_odds_snapshot(m)
+        vel = store.get_odds_velocity(m_id)
+        if vel:
+            velocity_by_match[m_id] = vel
 
         if not predictor.has_sufficient_history(
             str(m["home_team"]),
@@ -197,13 +215,21 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             m["home_team"],
             m["away_team"],
             match_league_code=str(m["league_code"]),
+            match_date=str(m["match_date"]),
         )
+        if residual_model is not None and residual_model.is_fitted:
+            raw_pred = residual_model.adjust_prediction(
+                raw_pred,
+                m,
+                finished,
+                max_shift=cfg.residual_ml.max_shift,
+            )
         pred = apply_market_shrinkage(
             raw_pred,
             m,
             market_weight=cfg.model.market_shrinkage_weight,
         )
-        store.save_prediction(m_id, pred, model_version="v1.9.1")
+        store.save_prediction(m_id, pred, model_version="v2.0")
         total_predictions += 1
 
         all_candidates.extend(
@@ -224,8 +250,20 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         )
     print(f"[DB TRACKING] Populated {total_odds_snapshots} odds_snapshots & {total_predictions} predictions")
 
+    steam_info = compute_steam_divergence(all_candidates, velocity_by_match) if velocity_by_match else {"blocked_keys": set()}
+    blocked_keys = steam_info["blocked_keys"]
+    filtered_candidates = [
+        c for c in all_candidates
+        if (c.match_id, c.market.upper(), c.selection.upper()) not in blocked_keys
+    ]
+
     # Value & Trap Radar + 1 single batch call for micro-justifications & operational tags
-    radar_data = compute_value_and_trap_radar(scheduled, all_candidates, finished)
+    radar_data = compute_value_and_trap_radar(
+        scheduled,
+        filtered_candidates,
+        finished,
+        velocity_by_match=velocity_by_match,
+    )
     weather_by_match: dict[int, str] = {}
     for m in scheduled:
         try:
@@ -236,7 +274,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             continue
 
     insights = generate_batch_leg_insights(
-        all_candidates,
+        filtered_candidates,
         radar_data=radar_data,
         weather_by_match=weather_by_match,
         gemini_api_key=env.gemini_api_key,
@@ -247,7 +285,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
     # Save pre-computed weekly pool for zero-API-cost Telegram group bot queries
     weekly_payload = build_weekly_pool_payload(
-        all_candidates,
+        filtered_candidates,
         matches_summary=matches_summary,
         reasons=leg_reasons,
         radar=radar_data,
@@ -267,20 +305,40 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         radar_msg = format_radar_channel_message(radar_data, updated_at=weekly_payload["updated_at"])
         publisher.send_message(radar_msg, dashboard_url=env.dashboard_url)
 
-    portfolio = build_portfolio(all_candidates, cfg=cfg)
+    meta_alloc = MetaAllocator.from_store(store, cfg=cfg.meta_allocation)
+    portfolio = build_portfolio(filtered_candidates, cfg=cfg, meta_allocator=meta_alloc)
     if not portfolio:
         print("No +EV picks met the strict threshold today.")
         return
 
+    api_football = ApiFootballClient(env.api_football_key, store=store) if env.api_football_key else None
+    injuries_checked = 0
     no_bet_published = 0
     for pick in portfolio[: cfg.agent.max_candidates_per_run]:
         primary_leg = pick.legs[0]
         weather = fetch_stadium_weather(primary_leg.home_team)
         news = fetch_team_news_snippets([primary_leg.home_team, primary_leg.away_team])
+        injuries_summary: list[str] = []
+        match_meta = scheduled_by_id.get(primary_leg.match_id, {})
+        ext_fid = match_meta.get("external_fixture_id")
+        if api_football and ext_fid and injuries_checked < 3:
+            try:
+                raw_inj = api_football.fetch_injuries(int(ext_fid))
+                injuries_checked += 1
+                for item in raw_inj[:5]:
+                    player_name = ((item.get("player") or {}).get("name")) or ""
+                    reason = ((item.get("player") or {}).get("reason")) or ""
+                    team_name = ((item.get("team") or {}).get("name")) or ""
+                    if player_name:
+                        injuries_summary.append(f"{player_name} ({team_name}: {reason})")
+            except Exception:
+                pass
+
         report = analyze_pick_with_agent(
             pick=pick,
             weather_summary=weather.summary if weather else None,
             news_snippets=news,
+            injuries_summary=injuries_summary,
             gemini_api_key=env.gemini_api_key,
             model_name=cfg.agent.model_name,
         )
@@ -320,7 +378,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             risk_flag=report.risk_flag,
             rationale=report.rationale_it,
             legs=leg_payloads,
-            model_version="v1.9",
+            model_version="v2.0",
         )
         msg = format_pick_message(pick, report=report)
         print(f"[PICK #{pick_id}] {pick.pick_type} @ {pick.total_odds} (EV {pick.expected_value*100:+.1f}%)")

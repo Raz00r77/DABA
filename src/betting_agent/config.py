@@ -35,6 +35,10 @@ class LeagueConfig:
 @dataclass
 class ModelStrategyConfig:
     dixon_coles_half_life_days: float = 180.0
+    attack_half_life_days: float = 150.0
+    defense_half_life_days: float = 240.0
+    enable_temperature_calibration: bool = True
+    uncertainty_penalty_z: float = 0.50
     xg_blend_weight: float = 0.65
     dixon_coles_weight_in_ensemble: float = 0.60
     ml_weight_in_ensemble: float = 0.40
@@ -93,6 +97,21 @@ class AgentConfig:
 
 
 @dataclass
+class ResidualMLConfig:
+    enabled: bool = False
+    max_shift: float = 0.04
+    min_training_matches: int = 150
+
+
+@dataclass
+class MetaAllocationConfig:
+    enabled: bool = True
+    min_settled_picks: int = 30
+    neg_clv_ev_bump: float = 0.015
+    pos_clv_stake_boost: float = 1.15
+
+
+@dataclass
 class StrategyConfig:
     model: ModelStrategyConfig = field(default_factory=ModelStrategyConfig)
     value_filter: ValueFilterConfig = field(default_factory=ValueFilterConfig)
@@ -100,6 +119,8 @@ class StrategyConfig:
     raddoppio: AccumulatorConfig = field(default_factory=AccumulatorConfig)
     schedina_smart: SchedinaConfig = field(default_factory=SchedinaConfig)
     agent: AgentConfig = field(default_factory=AgentConfig)
+    residual_ml: ResidualMLConfig = field(default_factory=ResidualMLConfig)
+    meta_allocation: MetaAllocationConfig = field(default_factory=MetaAllocationConfig)
     league_overrides: dict[str, dict[str, float]] = field(default_factory=dict)
 
 
@@ -257,6 +278,8 @@ def get_strategy_config() -> StrategyConfig:
         raddoppio=AccumulatorConfig(**raw.get("raddoppio", {})),
         schedina_smart=SchedinaConfig(**raw.get("schedina_smart", {})),
         agent=AgentConfig(**raw.get("agent", {})),
+        residual_ml=ResidualMLConfig(**raw.get("residual_ml", {})),
+        meta_allocation=MetaAllocationConfig(**raw.get("meta_allocation", {})),
         league_overrides=raw.get("league_overrides", {}),
     )
 

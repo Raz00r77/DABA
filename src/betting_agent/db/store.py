@@ -609,6 +609,57 @@ class BettingStore:
             rows = self._exec("SELECT * FROM odds_snapshots ORDER BY captured_at ASC, id ASC").fetchall()
         return [dict(r) for r in rows]
 
+    def get_odds_velocity(self, match_id: int) -> dict[tuple[str, str], dict[str, Any]]:
+        """Compute opening-to-latest sharp odds velocity per (market, selection)."""
+        snaps = self.get_odds_snapshots(match_id=match_id)
+        if not snaps:
+            return {}
+
+        by_bk_sel: dict[tuple[str, str, str], list[float]] = {}
+        for s in snaps:
+            odds_val = float(s.get("odds") or 0.0)
+            if odds_val <= 1.0:
+                continue
+            key = (str(s.get("bookmaker", "")).lower(), str(s["market"]).upper(), str(s["selection"]).upper())
+            by_bk_sel.setdefault(key, []).append(odds_val)
+
+        # Prefer pinnacle when >= 2 snapshots exist, else fall back to market_best or any bookmaker
+        result: dict[tuple[str, str], dict[str, Any]] = {}
+        market_sels = {(mkt, sel) for (_, mkt, sel) in by_bk_sel}
+        for mkt, sel in market_sels:
+            series: list[float] = []
+            for preferred_bk in ("pinnacle", "market_best"):
+                cand = by_bk_sel.get((preferred_bk, mkt, sel), [])
+                if len(cand) >= 2:
+                    series = cand
+                    break
+            if not series:
+                for (bk, m_k, s_k), cand in by_bk_sel.items():
+                    if m_k == mkt and s_k == sel and len(cand) >= 2:
+                        series = cand
+                        break
+            if len(series) < 2:
+                continue
+            open_odds = series[0]
+            latest_odds = series[-1]
+            implied_prob_delta = round((1.0 / latest_odds) - (1.0 / open_odds), 5)
+            pct_move = round((latest_odds - open_odds) / open_odds, 4)
+            if implied_prob_delta >= 0.03:
+                direction = "STEAM_FOR"
+            elif implied_prob_delta <= -0.03:
+                direction = "STEAM_AGAINST"
+            else:
+                direction = "FLAT"
+            result[(mkt, sel)] = {
+                "open_odds": round(open_odds, 3),
+                "latest_odds": round(latest_odds, 3),
+                "implied_prob_delta": implied_prob_delta,
+                "pct_move": pct_move,
+                "direction": direction,
+                "snapshots": len(series),
+            }
+        return result
+
     def save_prediction(
         self,
         match_id: int,
@@ -754,6 +805,12 @@ class BettingStore:
                 probs = devig([float(o25), float(u25)], method="shin")
                 return dict(zip(keys, probs)).get(sel)
 
+        elif mkt == "DNB" and sel in ("HOME", "AWAY"):
+            p_h = self._closing_fair_prob_for_leg({**leg, "market": "1X2", "selection": "HOME"})
+            p_a = self._closing_fair_prob_for_leg({**leg, "market": "1X2", "selection": "AWAY"})
+            if p_h and p_a and (p_h + p_a) > 0:
+                return (p_h / (p_h + p_a)) if sel == "HOME" else (p_a / (p_h + p_a))
+
         return None
 
     def settle_pending_picks(self) -> dict[str, int]:
@@ -782,16 +839,24 @@ class BettingStore:
                 continue
 
             all_won = True
+            effective_odds = 1.0
             combined_close_prob = 1.0
             has_all_close_probs = True
 
             for leg in legs:
                 leg_d = dict(leg)
+                mkt_u = str(leg_d["market"]).upper()
+                hg = int(leg_d["home_goals"])
+                ag = int(leg_d["away_goals"])
+                if mkt_u == "DNB" and hg == ag:
+                    self._exec("UPDATE pick_legs SET status = ? WHERE id = ?", ("VOID", leg_d["id"]))
+                    continue
+
                 won = _evaluate_leg(
                     leg_d["market"],
                     leg_d["selection"],
-                    leg_d["home_goals"],
-                    leg_d["away_goals"],
+                    hg,
+                    ag,
                 )
                 leg_status = "WON" if won else "LOST"
                 self._exec(
@@ -800,6 +865,8 @@ class BettingStore:
                 )
                 if not won:
                     all_won = False
+                else:
+                    effective_odds *= float(leg_d["odds"])
 
                 p_close = self._closing_fair_prob_for_leg(leg_d)
                 if p_close is not None and p_close > 0.0:
@@ -807,8 +874,10 @@ class BettingStore:
                 else:
                     has_all_close_probs = False
 
+            eff_total_odds = float(pick["total_odds"]) if abs(effective_odds - float(pick["total_odds"])) < 0.02 else round(effective_odds, 4)
+
             if all_won:
-                pnl = round(pick["stake_units"] * (pick["total_odds"] - 1.0), 4)
+                pnl = round(pick["stake_units"] * (eff_total_odds - 1.0), 4)
                 status = "WON"
                 settled_won += 1
             else:
@@ -932,6 +1001,29 @@ class BettingStore:
             results.append(p_dict)
         return results
 
+    def get_settled_clv_records(self) -> list[dict[str, Any]]:
+        """Return settled pick records joined with primary leg league_code and market for MetaAllocator."""
+        rows = self._exec(
+            """
+            SELECT p.id AS pick_id, p.pick_type, p.status, p.clv_pct, p.stake_units, p.pnl_units,
+                   pl.market, m.league_code
+            FROM picks p
+            JOIN pick_legs pl ON pl.pick_id = p.id
+            JOIN matches m ON m.id = pl.match_id
+            WHERE p.status IN ('WON', 'LOST')
+            ORDER BY p.created_at ASC, pl.id ASC
+            """
+        ).fetchall()
+        seen_picks: set[int] = set()
+        records: list[dict[str, Any]] = []
+        for r in rows:
+            pid = int(r["pick_id"])
+            if pid in seen_picks:
+                continue
+            seen_picks.add(pid)
+            records.append(dict(r))
+        return records
+
 
 def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:
     total = hg + ag
@@ -951,6 +1043,11 @@ def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:
             return hg <= ag
         if s == "12":
             return hg != ag
+    if m == "DNB":
+        if s == "HOME":
+            return hg > ag
+        if s == "AWAY":
+            return hg < ag
     if m == "TOTALS":
         if s == "OVER_2.5":
             return total > 2.5
@@ -965,4 +1062,14 @@ def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:
             return hg > 0 and ag > 0
         if s == "NO":
             return hg == 0 or ag == 0
+    if m == "MULTIGOL":
+        if s == "1_3":
+            return 1 <= total <= 3
+        if s == "2_4":
+            return 2 <= total <= 4
+    if m == "COMBO":
+        if s == "1X_U3.5":
+            return hg >= ag and total <= 3
+        if s == "1_O1.5":
+            return hg > ag and total >= 2
     return False

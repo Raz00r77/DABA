@@ -65,12 +65,53 @@ def compute_xg_regression_index(
     }
 
 
+def compute_steam_divergence(
+    candidates: list[BetCandidate],
+    velocity_by_match: dict[int, dict[tuple[str, str], dict[str, Any]]],
+) -> dict[str, Any]:
+    """Identify picks supported by sharp steam vs blocked due to strong opposing steam."""
+    steam_blocks: list[dict[str, Any]] = []
+    steam_boosts: list[dict[str, Any]] = []
+    blocked_keys: set[tuple[int, str, str]] = set()
+
+    for c in candidates:
+        vel_map = velocity_by_match.get(c.match_id)
+        if not vel_map:
+            continue
+        vel = vel_map.get((c.market.upper(), c.selection.upper()))
+        if not vel:
+            continue
+        delta = float(vel.get("implied_prob_delta", 0.0))
+        entry = {
+            "match_id": c.match_id,
+            "league": c.league_code,
+            "match": f"{c.home_team} - {c.away_team}",
+            "market": c.market,
+            "selection": c.selection,
+            "open_odds": vel["open_odds"],
+            "latest_odds": vel["latest_odds"],
+            "implied_prob_delta_pct": round(delta * 100.0, 2),
+        }
+        if delta <= -0.04:
+            blocked_keys.add((c.match_id, c.market.upper(), c.selection.upper()))
+            steam_blocks.append(entry)
+        elif delta >= 0.03:
+            steam_boosts.append(entry)
+
+    return {
+        "steam_blocks": steam_blocks,
+        "steam_boosts": steam_boosts,
+        "blocked_keys": blocked_keys,
+    }
+
+
 def compute_value_and_trap_radar(
     scheduled_matches: list[dict[str, Any]],
     candidates: list[BetCandidate],
     finished_matches: list[dict[str, Any]],
+    velocity_by_match: dict[int, dict[tuple[str, str], dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """Compute Sharp Value signals, Public Trap Alerts, and xG Regression teams."""
+    """Compute Sharp Value signals, Public Trap Alerts, Steam alerts, and xG Regression teams."""
     regression = compute_xg_regression_index(finished_matches, window=6)
     undervalued_set = {t["team"] for t in regression["undervalued_teams"]}
     overperforming_set = {t["team"] for t in regression["overperforming_teams"]}
@@ -81,10 +122,22 @@ def compute_value_and_trap_radar(
     trap_alerts: list[dict[str, Any]] = []
     match_badges: dict[int, str] = {}
 
+    steam_data = (
+        compute_steam_divergence(candidates, velocity_by_match)
+        if velocity_by_match
+        else {"steam_blocks": [], "steam_boosts": [], "blocked_keys": set()}
+    )
+    for b in steam_data["steam_blocks"]:
+        match_badges[b["match_id"]] = "⛔ STEAM AGAINST"
+    for s in steam_data["steam_boosts"]:
+        match_badges.setdefault(s["match_id"], "🔥 SHARP STEAM")
+
     # 1. Sharp Money vs Soft Odds (where Pinnacle fair prob confirms +EV, bounded <= +25% EV)
     seen_sharp_matches: set[int] = set()
     for c in sorted(candidates, key=lambda x: x.ev, reverse=True):
         if c.ev > 0.25:
+            continue
+        if (c.match_id, c.market.upper(), c.selection.upper()) in steam_data["blocked_keys"]:
             continue
         m = scheduled_by_id.get(c.match_id)
         if not m or c.match_id in seen_sharp_matches:
@@ -99,7 +152,7 @@ def compute_value_and_trap_radar(
 
         if (sharp_edge_pct is not None and sharp_edge_pct >= 1.5) or c.ev >= 0.06:
             seen_sharp_matches.add(c.match_id)
-            match_badges[c.match_id] = "💎 SHARP VALUE"
+            match_badges.setdefault(c.match_id, "💎 SHARP VALUE")
             sharp_signals.append(
                 {
                     "match_id": c.match_id,
@@ -137,7 +190,7 @@ def compute_value_and_trap_radar(
             if len(trap_alerts) >= 5:
                 break
 
-    # 3. Enrich badges with xG regression where no Sharp/Trap badge exists
+    # 3. Enrich badges with xG regression where no Sharp/Trap/Steam badge exists
     for m_id, m in scheduled_by_id.items():
         if m_id in match_badges:
             continue
@@ -149,6 +202,8 @@ def compute_value_and_trap_radar(
     return {
         "sharp_signals": sharp_signals,
         "trap_alerts": trap_alerts,
+        "steam_boosts": steam_data["steam_boosts"],
+        "steam_blocks": steam_data["steam_blocks"],
         "undervalued_teams": regression["undervalued_teams"],
         "overperforming_teams": regression["overperforming_teams"],
         "match_badges": {str(k): v for k, v in match_badges.items()},

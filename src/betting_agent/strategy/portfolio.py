@@ -26,6 +26,7 @@ class BetCandidate:
     min_odds: float
     expected_home_goals: float
     expected_away_goals: float
+    uncertainty: float = 0.0
 
 
 @dataclass
@@ -65,6 +66,15 @@ def extract_candidates(
         dc_x2 = round(1.0 / (1.0 / float(od) + 1.0 / float(oa)) * 0.96, 2)
         if dc_x2 > 1.05:
             market_odds.append(("DOUBLE_CHANCE", "X2", dc_x2))
+    # Derive Draw No Bet proxy odds when 1X2 odds exist
+    if oh and od and float(oh) > 1.0 and float(od) > 1.05:
+        dnb_h = round(float(oh) * (1.0 - 1.0 / float(od)) * 0.97, 2)
+        if dnb_h > 1.15:
+            market_odds.append(("DNB", "HOME", dnb_h))
+    if oa and od and float(oa) > 1.0 and float(od) > 1.05:
+        dnb_a = round(float(oa) * (1.0 - 1.0 / float(od)) * 0.97, 2)
+        if dnb_a > 1.15:
+            market_odds.append(("DNB", "AWAY", dnb_a))
 
     for market, sel, odds_val in market_odds:
         if not odds_val or float(odds_val) <= 1.05:
@@ -89,6 +99,7 @@ def extract_candidates(
                 min_odds=min_acceptable_odds(p_mod, ev_buffer=ev_buffer),
                 expected_home_goals=pred.expected_home_goals,
                 expected_away_goals=pred.expected_away_goals,
+                uncertainty=pred.uncertainty,
             )
         )
     return candidates
@@ -98,6 +109,7 @@ def build_portfolio(
     all_candidates: list[BetCandidate],
     cfg: StrategyConfig,
     bankroll_units: float = 100.0,
+    meta_allocator: Any | None = None,
 ) -> list[PortfolioPick]:
     """Select uncorrelated Singles (+EV), Raddoppio, and Schedina Smart respecting exposure caps."""
     picks: list[PortfolioPick] = []
@@ -107,9 +119,17 @@ def build_portfolio(
 
     # 1. Singles (+EV) sorted by EV descending
     vf = cfg.value_filter
+
+    def _effective_ev_threshold(c: BetCandidate) -> float:
+        base_ev = vf.min_ev_single
+        if meta_allocator is not None:
+            adj = meta_allocator.get_adjustment(c.league_code, c.market)
+            base_ev += adj.ev_delta
+        return base_ev
+
     single_pool = [
         c for c in all_candidates
-        if vf.min_ev_single <= c.ev <= vf.max_ev_single
+        if _effective_ev_threshold(c) <= c.ev <= vf.max_ev_single
         and vf.min_odds_single <= c.odds <= vf.max_odds_single
         and c.model_prob >= vf.min_model_prob_single
     ]
@@ -120,13 +140,19 @@ def build_portfolio(
             break
         if c.match_id in used_match_ids_singles:
             continue
+        stake_mult = 1.0
+        if meta_allocator is not None:
+            stake_mult = meta_allocator.get_adjustment(c.league_code, c.market).stake_multiplier
         stake_frac = fractional_kelly_stake(
             model_prob=c.model_prob,
             decimal_odds=c.odds,
             kelly_fraction=cfg.portfolio.kelly_fraction,
             max_stake_pct=cfg.portfolio.max_stake_single_pct,
             min_stake_pct=cfg.portfolio.min_stake_single_pct,
+            uncertainty=c.uncertainty,
+            uncertainty_penalty_z=cfg.model.uncertainty_penalty_z,
         )
+        stake_frac = min(cfg.portfolio.max_stake_single_pct * 1.15, stake_frac * stake_mult)
         stake_units = round(bankroll_units * stake_frac, 2)
         if stake_units <= 0.0:
             continue

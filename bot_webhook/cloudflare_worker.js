@@ -62,6 +62,22 @@ function humanizeSelection(leg) {
     if (s === "YES") return "GOL (segnano entrambe le squadre)";
     if (s === "NO") return "NO GOL (almeno una squadra non segna)";
   }
+  if (m === "DNB") {
+    if (s === "HOME") return `Draw No Bet: 1 (${home} vince, rimborso se pareggio)`;
+    if (s === "AWAY") return `Draw No Bet: 2 (${away} vince, rimborso se pareggio)`;
+  }
+  if (m === "AH") {
+    if (s === "HOME_-0.25") return `Handicap Asiatico: ${home} -0.25`;
+    if (s === "AWAY_+0.5") return `Handicap Asiatico: ${away} +0.5`;
+  }
+  if (m === "MULTIGOL") {
+    if (s === "1_3") return "Multigol 1-3 (da 1 a 3 gol totali)";
+    if (s === "2_4") return "Multigol 2-4 (da 2 a 4 gol totali)";
+  }
+  if (m === "COMBO") {
+    if (s === "1X_U3.5") return "Combo: 1X + Under 3.5 Gol";
+    if (s === "1_O1.5") return "Combo: 1 + Over 1.5 Gol";
+  }
   return escapeHtml(`${leg.market} ${leg.selection}`);
 }
 

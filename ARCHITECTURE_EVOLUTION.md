@@ -4,15 +4,16 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 
 ---
 
-## 1. Stato Attuale — `v1.9` (Commercial Data Readiness & Multi-League)
+## 1. Stato Attuale — `v2.0` (Quant Alpha Pack & Commercial Data Readiness)
 
 | Layer | Componente | Stato | Note Operative |
 | :--- | :--- | :--- | :--- |
-| **Database** | Neon PostgreSQL (`psycopg` + HTTP SQL API) | ✅ Attivo | 10 tabelle (`matches`, `odds_snapshots`, `predictions`, `picks` con `model_version`, `pick_legs`, `users`, `ask_usage`, ecc.) |
+| **Database** | Neon PostgreSQL (`psycopg` + HTTP SQL API) | ✅ Attivo | 10 tabelle (`matches`, `odds_snapshots`, `predictions`, `picks` con `model_version='v2.0'`, `pick_legs`, `users`, `ask_usage`) |
 | **Campionati & Coppe** | Serie A (`I1`), Serie B (`I2`), Premier (`E0`), Bundesliga (`D1`), La Liga (`SP1`), Ligue 1 (`F1`), `UCL`, `UEL` | ✅ Attivo | Stagione `2627` allineata; Coppe filtrate su storico `>= 6` gare |
-| **Ingestion & Scores** | Football-Data + Understat + **Proxy-xG** + Odds API `/scores` | ✅ Attivo | Chiusura risultati automatica anche per `UCL`/`UEL` + snapshot quote per bookmaker |
-| **Motore ML/Stat** | Dixon-Coles + Elo + Market Shrinkage `80/20` + Guardrail (`EV <= 25%`, `min_matches >= 6`) | ✅ Attivo | `clv_pct` calcolato alla chiusura rispetto a Pinnacle/mercato |
-| **Radar & AI Agent** | Value & Trap Radar + `gemini-3.5-flash-lite` | ✅ Attivo | Tag operativi batch, `/ask` RAG (cap 5/utente, 50/gruppo), Post-Mortem Lunedì, Audit Mensile |
+| **Ingestion & Scores** | Football-Data + Understat + **Proxy-xG Arricchito** + Odds API `/scores` + **API-Football Injuries** | ✅ Attivo | Proxy-xG (`sot_ratio`, `opp_sot`, `meteo`); controllo assenze su top pick con budget guard 100/day |
+| **Motore Quantitativo (`v2.0`)** | **Asymmetric Dixon-Coles** + Elo + **OOF Temperature Scaling** + Market Shrinkage `80/20` + **Uncertainty-Adjusted Kelly** | ✅ Attivo | Half-life `150g` attacco / `240g` difesa; regimi early/end season; `residual_ml` OFF finché storico live non lo valida |
+| **Mercati Derivati & Steam** | `1X2`, `DC`, `Totals`, **`DNB`** + probabilità matrice `9x9` (`AH`, `MULTIGOL`, `COMBO`) + **Odds Velocity Steam** | ✅ Attivo | Blocco automatico segnali contro forte vapore sharp (`⛔ STEAM AGAINST`) |
+| **Meta-Allocation & AI** | **CLV Bayesian Meta-Allocator** + Radar + `gemini-3.5-flash-lite` | ✅ Attivo | Meta-allocator neutro sotto 30 pick, adattivo sopra; `/ask` RAG, Post-Mortem Lunedì, Audit Mensile |
 | **Bot, Canale & Sicurezza** | Cloudflare Worker (Safe Score `9/10`) + GitHub Pages | ✅ Attivo | Secret Token webhook, whitelist `ALLOWED_CHAT_IDS`, `escapeHtml()`, `publish-pinned`, `NO-BET ALERT` |
 
 ---
@@ -62,7 +63,22 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 - [x] **Anti-duplicazione `picks`** (`has_pending_pick`) tra run di Gio/Ven e Sab/Dom.
 - [x] **`model_version` su `picks`** + breakdown **`by_pick_type` e `by_league`** in `stats.json`.
 
-### `v2.0` — Apertura al Pubblico & Tier Free / VIP (Prossimo Milestone)
+### `v2.0` — Quant Alpha Pack (4 Fasi Completate)
+- [x] **Fase 1 (Calibrazione & Asymmetric DC)**: `attack_half_life_days=150`, `defense_half_life_days=240`, regimi early-season (`<6` gare) & end-season (`Apr-Mag`), `TemperatureCalibrator` Out-of-Fold e `Uncertainty-Adjusted Kelly` (`z=0.50`).
+- [x] **Fase 2 (Proxy-xG Arricchito & Mercati Derivati)**: `ProxyXGModel` con `sot_ratio`, `opp_sot`, `is_heavy_weather`; matrice `9x9` estesa a `DNB`, `AH (-0.25/+0.5)`, `MULTIGOL (1-3/2-4)` e `COMBO (1X+U3.5, 1+O1.5)` + umanizzazione italiana.
+- [x] **Fase 3 (Residual ML, Steam Divergence & Lineup Shock)**: `ResidualAlphaModel` (`y - P_market`, `enabled: false` per default gate), `get_odds_velocity()` & blocco `STEAM_AGAINST`, controllo budget-guarded `/injuries` via API-Football sui top pick.
+- [x] **Fase 4 (CLV Meta-Allocator)**: adattamento bayesiano di `min_ev` e `stake_multiplier` per `(lega, mercato)` attivo sopra `30` pick chiuse.
+
+#### Benchmark Walk-Forward Gate (`300` match sintetici, `warmup=100`, `retrain=25`)
+| Versione | Match Valutati | Bet | Log-Loss 1X2 | Brier Score | CLV Medio | Yield | Max Drawdown |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `v1.9.1` Baseline | 200 | 138 | `0.9545` | `0.1882` | `-5.06%` | `+14.99%` | `12.60%` |
+| `v2.0` Core (`residual_ml=false`) | 200 | 83 | **`0.9514`** | **`0.1875`** | **`-3.65%`** | **`+15.83%`** | **`9.15%`** |
+| `v2.0` + `Residual ML` | 200 | 79 | `0.9520` | `0.1876` | `-3.86%` | `+18.63%` | `8.40%` |
+
+*Decisione Gate*: `v2.0` Core migliora strettamente **Log-Loss**, **Brier**, **CLV**, **Yield** e riduce il **Max Drawdown** rispetto a `v1.9.1`. `residual_ml` resta implementato ma disattivato (`enabled: false`) in `config/strategy.yaml` finché non accumula storico live reale sufficiente a battere `v2.0` Core su Log-Loss e CLV.
+
+### `v2.1` — Apertura al Pubblico & Tier Free / VIP (Prossimo Milestone)
 - [ ] Rotazione completa chiavi API/DB prima del lancio pubblico.
 - [ ] Separazione accesso dati VIP (rimozione JSON pubblici o feed privato firmato) e link invito monouso per canale VIP.
 
@@ -79,3 +95,4 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | 2026-12-09 | `v1.7–v1.8` | `/ask` RAG su `rag_context.json` con `gemini-3.5-flash-lite`, cap giornalieri `ask_usage` su Neon (`5/50`), popolamento `odds_snapshots` & `predictions` | ✅ Test suite OK & Tabella Neon attiva |
 | 2026-12-09 | `v1.9` | Commercial Data Readiness: stagione `2627`, settlement `/scores` (Coppe), anti-duplicazione `picks`, CLV reale automatico, `model_version` & breakdown per lega/tipo | ✅ Test suite OK & Neon migrato |
 | 2026-12-09 | `v1.9.1` | Guardrail anti-cold-start (`min_team_matches >= 6`), Market Shrinkage `80/20`, cap `EV <= +25%`, cap quote per gamba (`2.10`/`2.60`/`3.50`) e attivazione `La Liga (SP1)` + `Ligue 1 (F1)` | ✅ Test suite OK & Push main |
+| 2026-12-09 | `v2.0` | **Quant Alpha Pack**: Asymmetric DC, OOF Temperature Scaling, Uncertainty Kelly, Proxy-xG v2, `DNB`/mercati derivati, `ResidualAlphaModel` (OFF gate), Odds Steam Filter, Injures Check, CLV Meta-Allocator | ✅ 42/42 test OK & Gate migliorato |

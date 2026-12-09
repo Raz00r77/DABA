@@ -46,17 +46,28 @@ class DixonColesPrediction:
     prob_under35: float
     prob_btts_yes: float
     prob_btts_no: float
+    prob_dnb_home: float = 0.0
+    prob_dnb_away: float = 0.0
+    prob_ah_home_m025: float = 0.0
+    prob_ah_away_p05: float = 0.0
+    prob_multigol_1_3: float = 0.0
+    prob_multigol_2_4: float = 0.0
+    prob_combo_1x_u35: float = 0.0
+    prob_combo_1_o15: float = 0.0
 
 
 @dataclass
 class DixonColesModel:
     half_life_days: float = 180.0
+    attack_half_life_days: float | None = None
+    defense_half_life_days: float | None = None
     xg_blend_weight: float = 0.65
     l2_reg: float = 0.05
     max_goals: int = 8
 
     attack: dict[str, float] = field(default_factory=dict)
     defense: dict[str, float] = field(default_factory=dict)
+    current_season_games: dict[str, int] = field(default_factory=dict)
     home_adv: float = 0.25
     rho: float = -0.08
     avg_goal_rate: float = 1.30
@@ -70,20 +81,37 @@ class DixonColesModel:
             return self
 
         ref_dt = _parse_date(as_of_date) if as_of_date else max(_parse_date(m["match_date"]) for m in finished)
-        decay_rate = math.log(2.0) / max(1.0, self.half_life_days)
+        att_hl = max(1.0, self.attack_half_life_days or self.half_life_days)
+        def_hl = max(1.0, self.defense_half_life_days or self.half_life_days)
+        att_decay = math.log(2.0) / att_hl
+        def_decay = math.log(2.0) / def_hl
 
         teams = sorted({m["home_team"] for m in finished} | {m["away_team"] for m in finished})
         idx = {t: i for i, t in enumerate(teams)}
         n_teams = len(teams)
 
-        # Precompute effective goals (blending real goals with xG / Proxy-xG) and time weights
-        prepared: list[tuple[int, int, float, float, int, int, float]] = []
+        seasons = [str(m["season"]) for m in finished if m.get("season")]
+        if seasons:
+            latest_season = max(seasons)
+            season_counts = {t: 0 for t in teams}
+            for m in finished:
+                if str(m.get("season") or "") == latest_season:
+                    season_counts[m["home_team"]] = season_counts.get(m["home_team"], 0) + 1
+                    season_counts[m["away_team"]] = season_counts.get(m["away_team"], 0) + 1
+            self.current_season_games = season_counts
+        else:
+            self.current_season_games = {}
+
+        # Precompute effective goals (blending real goals with xG / Proxy-xG) and asymmetric time weights
+        prepared: list[tuple[int, int, float, float, int, int, float, float, float]] = []
         total_w = 0.0
         total_g = 0.0
         for m in finished:
             dt = _parse_date(m["match_date"])
             days_ago = max(0.0, (ref_dt - dt).days)
-            w = math.exp(-decay_rate * days_ago)
+            w_att = math.exp(-att_decay * days_ago)
+            w_def = math.exp(-def_decay * days_ago)
+            w_mid = 0.5 * (w_att + w_def)
             hg_real = int(m["home_goals"])
             ag_real = int(m["away_goals"])
             if m.get("home_xg") is not None and m.get("away_xg") is not None:
@@ -94,9 +122,11 @@ class DixonColesModel:
                 hg_eff = float(hg_real)
                 ag_eff = float(ag_real)
 
-            prepared.append((idx[m["home_team"]], idx[m["away_team"]], hg_eff, ag_eff, hg_real, ag_real, w))
-            total_w += w
-            total_g += w * (hg_eff + ag_eff) * 0.5
+            prepared.append(
+                (idx[m["home_team"]], idx[m["away_team"]], hg_eff, ag_eff, hg_real, ag_real, w_att, w_def, w_mid)
+            )
+            total_w += w_mid
+            total_g += w_mid * (hg_eff + ag_eff) * 0.5
 
         self.avg_goal_rate = max(0.5, total_g / max(1e-6, total_w))
         base_log = math.log(self.avg_goal_rate)
@@ -108,6 +138,8 @@ class DixonColesModel:
             x0 = np.zeros(2 * n_teams + 2, dtype=float)
             x0[-2] = 0.25  # home_adv
             x0[-1] = -0.07  # rho
+            l2_att = self.l2_reg
+            l2_def = self.l2_reg * (att_hl / max(1.0, def_hl))
 
             def nll(params: Any) -> float:
                 att = params[:n_teams]
@@ -117,7 +149,7 @@ class DixonColesModel:
                 # Mean-center attack to remove identifiability shift
                 att_c = att - np.mean(att)
                 loss = 0.0
-                for hi, ai, hg_e, ag_e, hg_r, ag_r, w in prepared:
+                for hi, ai, hg_e, ag_e, hg_r, ag_r, _, _, w_mid in prepared:
                     lam = math.exp(max(-3.0, min(3.0, base_log + att_c[hi] + dfn[ai] + ha)))
                     mu = math.exp(max(-3.0, min(3.0, base_log + att_c[ai] + dfn[hi])))
                     tau_val = _tau(hg_r, ag_r, lam, mu, rho_val)
@@ -126,8 +158,8 @@ class DixonColesModel:
                         + ag_e * math.log(mu) - mu
                         + math.log(tau_val)
                     )
-                    loss -= w * ll
-                reg = self.l2_reg * float(np.sum(att_c ** 2) + np.sum(dfn ** 2))
+                    loss -= w_mid * ll
+                reg = l2_att * float(np.sum(att_c ** 2)) + l2_def * float(np.sum(dfn ** 2))
                 return loss + reg
 
             bounds = [(-1.8, 1.8)] * (2 * n_teams) + [(-0.5, 0.8), (-0.25, 0.25)]
@@ -149,16 +181,16 @@ class DixonColesModel:
                 g_att = [0.0] * n_teams
                 g_dfn = [0.0] * n_teams
                 g_ha = 0.0
-                for hi, ai, hg_e, ag_e, _, _, w in prepared:
+                for hi, ai, hg_e, ag_e, _, _, w_att, w_def, w_mid in prepared:
                     lam = math.exp(max(-2.5, min(2.5, base_log + att[hi] + dfn[ai] + ha)))
                     mu = math.exp(max(-2.5, min(2.5, base_log + att[ai] + dfn[hi])))
-                    d_lam = w * (hg_e - lam)
-                    d_mu = w * (ag_e - mu)
-                    g_att[hi] += d_lam
-                    g_dfn[ai] += d_lam
-                    g_ha += d_lam
-                    g_att[ai] += d_mu
-                    g_dfn[hi] += d_mu
+                    err_h = hg_e - lam
+                    err_a = ag_e - mu
+                    g_att[hi] += w_att * err_h
+                    g_dfn[ai] += w_def * err_h
+                    g_ha += w_mid * err_h
+                    g_att[ai] += w_att * err_a
+                    g_dfn[hi] += w_def * err_a
 
                 for i in range(n_teams):
                     att[i] = max(-1.5, min(1.5, att[i] + lr * (g_att[i] - self.l2_reg * att[i])))
@@ -174,12 +206,40 @@ class DixonColesModel:
 
         return self
 
-    def predict(self, home_team: str, away_team: str) -> DixonColesPrediction:
+    def predict(
+        self,
+        home_team: str,
+        away_team: str,
+        match_date: str | None = None,
+    ) -> DixonColesPrediction:
         base_log = math.log(max(0.5, self.avg_goal_rate))
         att_h = self.attack.get(home_team, 0.0)
         def_h = self.defense.get(home_team, 0.0)
         att_a = self.attack.get(away_team, 0.0)
         def_a = self.defense.get(away_team, 0.0)
+
+        # Early-season regime: shrink ratings for teams with < 6 games in current season
+        if self.current_season_games:
+            g_h = self.current_season_games.get(home_team, 0)
+            if g_h < 6:
+                f_h = min(1.0, (g_h + 2.0) / 8.0)
+                att_h *= f_h
+                def_h *= f_h
+            g_a = self.current_season_games.get(away_team, 0)
+            if g_a < 6:
+                f_a = min(1.0, (g_a + 2.0) / 8.0)
+                att_a *= f_a
+                def_a *= f_a
+
+        # End-season regime (April-May): slight low-score draw boost via rho
+        eff_rho = self.rho
+        if match_date and len(match_date) >= 7:
+            try:
+                month = int(match_date[5:7])
+                if month in (4, 5):
+                    eff_rho = max(-0.18, self.rho - 0.025)
+            except ValueError:
+                pass
 
         lam = math.exp(max(-2.5, min(2.5, base_log + att_h + def_a + self.home_adv)))
         mu = math.exp(max(-2.5, min(2.5, base_log + att_a + def_h)))
@@ -191,13 +251,17 @@ class DixonColesModel:
         p_over25 = 0.0
         p_under35 = 0.0
         p_btts = 0.0
+        p_mg_1_3 = 0.0
+        p_mg_2_4 = 0.0
+        p_combo_1x_u35 = 0.0
+        p_combo_1_o15 = 0.0
         total_mass = 0.0
 
         for hg in range(self.max_goals + 1):
             px = _poisson_pmf(hg, lam)
             for ag in range(self.max_goals + 1):
                 py = _poisson_pmf(ag, mu)
-                p = px * py * _tau(hg, ag, lam, mu, self.rho)
+                p = px * py * _tau(hg, ag, lam, mu, eff_rho)
                 total_mass += p
                 if hg > ag:
                     p_home += p
@@ -215,6 +279,14 @@ class DixonColesModel:
                     p_under35 += p
                 if hg > 0 and ag > 0:
                     p_btts += p
+                if 1 <= tot <= 3:
+                    p_mg_1_3 += p
+                if 2 <= tot <= 4:
+                    p_mg_2_4 += p
+                if hg >= ag and tot <= 3:
+                    p_combo_1x_u35 += p
+                if hg > ag and tot >= 2:
+                    p_combo_1_o15 += p
 
         if total_mass > 0:
             p_home /= total_mass
@@ -224,6 +296,16 @@ class DixonColesModel:
             p_over25 /= total_mass
             p_under35 /= total_mass
             p_btts /= total_mass
+            p_mg_1_3 /= total_mass
+            p_mg_2_4 /= total_mass
+            p_combo_1x_u35 /= total_mass
+            p_combo_1_o15 /= total_mass
+
+        non_draw = max(1e-9, p_home + p_away)
+        p_dnb_home = p_home / non_draw
+        p_dnb_away = p_away / non_draw
+        p_ah_home_m025 = p_home + 0.5 * p_draw
+        p_ah_away_p05 = p_away + p_draw
 
         return DixonColesPrediction(
             expected_home_goals=round(lam, 4),
@@ -240,4 +322,12 @@ class DixonColesModel:
             prob_under35=round(p_under35, 5),
             prob_btts_yes=round(p_btts, 5),
             prob_btts_no=round(1.0 - p_btts, 5),
+            prob_dnb_home=round(p_dnb_home, 5),
+            prob_dnb_away=round(p_dnb_away, 5),
+            prob_ah_home_m025=round(p_ah_home_m025, 5),
+            prob_ah_away_p05=round(p_ah_away_p05, 5),
+            prob_multigol_1_3=round(p_mg_1_3, 5),
+            prob_multigol_2_4=round(p_mg_2_4, 5),
+            prob_combo_1x_u35=round(p_combo_1x_u35, 5),
+            prob_combo_1_o15=round(p_combo_1_o15, 5),
         )
