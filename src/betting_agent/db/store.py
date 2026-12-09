@@ -131,6 +131,13 @@ CREATE TABLE IF NOT EXISTS api_budget_log (
     credits_used INTEGER NOT NULL DEFAULT 1,
     endpoint TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS ask_usage (
+    usage_date TEXT NOT NULL,
+    telegram_user_id INTEGER NOT NULL,
+    ask_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (usage_date, telegram_user_id)
+);
 """
 
 POSTGRES_SCHEMA_STATEMENTS = [
@@ -259,6 +266,14 @@ POSTGRES_SCHEMA_STATEMENTS = [
         called_at TEXT NOT NULL,
         credits_used INTEGER NOT NULL DEFAULT 1,
         endpoint TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ask_usage (
+        usage_date TEXT NOT NULL,
+        telegram_user_id BIGINT NOT NULL,
+        ask_count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (usage_date, telegram_user_id)
     )
     """,
 ]
@@ -445,6 +460,127 @@ class BettingStore:
             (provider, since_iso),
         ).fetchone()
         return int(row["total"]) if row else 0
+
+    def save_odds_snapshots(
+        self,
+        match_id: int,
+        bookmaker_quotes: dict[str, dict[str, float]],
+        captured_at: str | None = None,
+    ) -> int:
+        """Persist per-bookmaker odds quotes into odds_snapshots."""
+        if not bookmaker_quotes:
+            return 0
+        ts = captured_at or datetime.now(timezone.utc).isoformat()
+        key_map = {
+            "home": ("1X2", "HOME"),
+            "draw": ("1X2", "DRAW"),
+            "away": ("1X2", "AWAY"),
+            "over25": ("TOTALS", "OVER_2.5"),
+            "under25": ("TOTALS", "UNDER_2.5"),
+        }
+        inserted = 0
+        for bookmaker, quotes in bookmaker_quotes.items():
+            for raw_k, price in quotes.items():
+                mapped = key_map.get(raw_k)
+                if not mapped or not price or float(price) <= 1.0:
+                    continue
+                market, selection = mapped
+                self._exec(
+                    """
+                    INSERT INTO odds_snapshots (match_id, captured_at, bookmaker, market, selection, odds)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (match_id, ts, str(bookmaker), market, selection, float(price)),
+                )
+                inserted += 1
+        if inserted > 0:
+            self.conn.commit()
+        return inserted
+
+    def ensure_match_odds_snapshot(self, match_row: dict[str, Any]) -> int:
+        """Snapshot best/sharp odds stored on a match row when no live bookmaker dict was just saved."""
+        m_id = int(match_row["id"])
+        synthetic: dict[str, dict[str, float]] = {}
+        best_map: dict[str, float] = {}
+        for col, k in (
+            ("odds_home", "home"),
+            ("odds_draw", "draw"),
+            ("odds_away", "away"),
+            ("odds_over25", "over25"),
+            ("odds_under25", "under25"),
+        ):
+            val = match_row.get(col)
+            if val and float(val) > 1.0:
+                best_map[k] = float(val)
+        if best_map:
+            synthetic["market_best"] = best_map
+
+        sharp_map: dict[str, float] = {}
+        for col, k in (
+            ("sharp_home", "home"),
+            ("sharp_draw", "draw"),
+            ("sharp_away", "away"),
+        ):
+            val = match_row.get(col)
+            if val and float(val) > 1.0:
+                sharp_map[k] = float(val)
+        if sharp_map:
+            synthetic["pinnacle"] = sharp_map
+
+        return self.save_odds_snapshots(m_id, synthetic)
+
+    def get_odds_snapshots(self, match_id: int | None = None) -> list[dict[str, Any]]:
+        if match_id is not None:
+            rows = self._exec(
+                "SELECT * FROM odds_snapshots WHERE match_id = ? ORDER BY captured_at ASC, id ASC",
+                (match_id,),
+            ).fetchall()
+        else:
+            rows = self._exec("SELECT * FROM odds_snapshots ORDER BY captured_at ASC, id ASC").fetchall()
+        return [dict(r) for r in rows]
+
+    def save_prediction(
+        self,
+        match_id: int,
+        pred: Any,
+        model_version: str = "v1.8",
+    ) -> int:
+        """Persist quantitative MatchPrediction into predictions table."""
+        cur = self._exec(
+            """
+            INSERT INTO predictions (
+                match_id, created_at, model_version,
+                prob_home, prob_draw, prob_away, prob_over25, prob_btts,
+                expected_home_goals, expected_away_goals
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                match_id,
+                datetime.now(timezone.utc).isoformat(),
+                model_version,
+                float(pred.prob_home),
+                float(pred.prob_draw),
+                float(pred.prob_away),
+                float(pred.prob_over25),
+                float(pred.prob_btts_yes),
+                float(pred.expected_home_goals),
+                float(pred.expected_away_goals),
+            ),
+        )
+        pred_id = int(cur.fetchone()["id"])
+        self.conn.commit()
+        return pred_id
+
+    def get_predictions(self, match_id: int | None = None) -> list[dict[str, Any]]:
+        if match_id is not None:
+            rows = self._exec(
+                "SELECT * FROM predictions WHERE match_id = ? ORDER BY created_at ASC, id ASC",
+                (match_id,),
+            ).fetchall()
+        else:
+            rows = self._exec("SELECT * FROM predictions ORDER BY created_at ASC, id ASC").fetchall()
+        return [dict(r) for r in rows]
 
     def save_pick(
         self,

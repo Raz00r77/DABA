@@ -129,6 +129,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
     # 1. Fetch live odds if API key is present (midweek_only cups fetched only Tue-Thu UTC)
     utc_weekday = datetime.now(timezone.utc).weekday()  # 0=Mon, 1=Tue, 2=Wed, 3=Thu
+    snapshotted_match_ids: set[int] = set()
+    total_odds_snapshots = 0
     if env.the_odds_api_key:
         odds_client = TheOddsApiClient(api_key=env.the_odds_api_key, store=store)
         for lg in leagues:
@@ -138,7 +140,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             try:
                 quotes = odds_client.fetch_league_odds(lg.odds_api_key, lg.code)
                 for q in quotes:
-                    store.upsert_match(
+                    m_id = store.upsert_match(
                         MatchRecord(
                             league_code=lg.code,
                             season="live",
@@ -156,6 +158,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                             sharp_away=q.sharp_away,
                         )
                     )
+                    total_odds_snapshots += store.save_odds_snapshots(m_id, q.bookmaker_quotes)
+                    snapshotted_match_ids.add(m_id)
             except Exception as exc:
                 print(f"[WARN] Odds fetch failed for {lg.code}: {exc}")
 
@@ -175,18 +179,26 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
     all_candidates: list[BetCandidate] = []
     matches_summary: list[dict] = []
+    total_predictions = 0
     for m in scheduled:
+        m_id = int(m["id"])
+        if m_id not in snapshotted_match_ids:
+            total_odds_snapshots += store.ensure_match_odds_snapshot(m)
+
         pred = predictor.predict(
             m["home_team"],
             m["away_team"],
             match_league_code=str(m["league_code"]),
         )
+        store.save_prediction(m_id, pred, model_version="v1.8")
+        total_predictions += 1
+
         all_candidates.extend(
             extract_candidates(m, pred, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
         )
         matches_summary.append(
             {
-                "match_id": int(m["id"]),
+                "match_id": m_id,
                 "league": str(m["league_code"]),
                 "match_date": str(m["match_date"]),
                 "match": f"{m['home_team']} - {m['away_team']}",
@@ -197,6 +209,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                 "prob_over25": round(pred.prob_over25 * 100, 1),
             }
         )
+    print(f"[DB TRACKING] Populated {total_odds_snapshots} odds_snapshots & {total_predictions} predictions")
 
     # Value & Trap Radar + 1 single batch call for micro-justifications & operational tags
     radar_data = compute_value_and_trap_radar(scheduled, all_candidates, finished)

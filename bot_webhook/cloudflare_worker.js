@@ -309,7 +309,7 @@ function formatHelp(savedStake) {
     "• <code>/settimana 5</code> — Mostra tutte le schedine della settimana in un colpo solo.\n" +
     "• <code>/singole 10</code> — Migliori giocate <b>Singole +EV</b> (le più profittevoli nel lungo periodo).\n" +
     "• <code>/radar</code> — <b>Value &amp; Trap Radar</b>: quote sharp, favorite trappola e squadre sottovalutate sugli xG.\n" +
-    "• <code>/ask &lt;domanda&gt;</code> — Chiedi all'AI sui dati reali (es. <code>/ask come sta il Milan?</code>).\n" +
+    "• <code>/ask &lt;domanda&gt;</code> — Chiedi all'AI sui dati reali (max 5/giorno, es. <code>/ask come sta il Milan?</code>).\n" +
     "• <code>/partite</code> — Elenco match della settimana con xG attesi e probabilità 1/X/2.\n" +
     "• <code>/bankroll 200</code> — Ti dice quanto puntare su ogni profilo dato un bankroll totale (es. 200 €).\n" +
     "• <code>/stats</code> — Rendimento reale e trasparente (Yield, Win Rate, CLV).\n\n" +
@@ -327,10 +327,105 @@ async function fetchJson(url) {
   return res.json();
 }
 
-async function answerAskQuery(question, env, weeklyUrl, ragUrl, statsUrl) {
+function getRomeDateStr() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Rome",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+async function checkAndReserveAskQuota(env, userId, userLimit, globalLimit) {
+  const today = getRomeDateStr();
+  if (!userId || !env.DATABASE_URL) {
+    return { allowed: true, reserved: false, today, userRemaining: userLimit - 1, globalRemaining: globalLimit - 1 };
+  }
+
+  const check = await neonQuery(
+    env,
+    `SELECT
+       COALESCE((SELECT ask_count FROM ask_usage WHERE usage_date = $1 AND telegram_user_id = $2), 0)::int AS user_used,
+       COALESCE((SELECT SUM(ask_count) FROM ask_usage WHERE usage_date = $1), 0)::int AS global_used`,
+    [today, Number(userId)]
+  );
+
+  if (!check || !check.rows || !check.rows[0]) {
+    return { allowed: true, reserved: false, today, userRemaining: userLimit - 1, globalRemaining: globalLimit - 1 };
+  }
+
+  const userUsed = Number(check.rows[0].user_used || 0);
+  const globalUsed = Number(check.rows[0].global_used || 0);
+
+  if (globalUsed >= globalLimit) {
+    return {
+      allowed: false,
+      reason: "global",
+      today,
+      userRemaining: Math.max(0, userLimit - userUsed),
+      globalRemaining: 0,
+    };
+  }
+  if (userUsed >= userLimit) {
+    return {
+      allowed: false,
+      reason: "user",
+      today,
+      userRemaining: 0,
+      globalRemaining: Math.max(0, globalLimit - globalUsed),
+    };
+  }
+
+  const inc = await neonQuery(
+    env,
+    `INSERT INTO ask_usage (usage_date, telegram_user_id, ask_count)
+     VALUES ($1, $2, 1)
+     ON CONFLICT (usage_date, telegram_user_id) DO UPDATE
+       SET ask_count = ask_usage.ask_count + 1
+     RETURNING ask_count`,
+    [today, Number(userId)]
+  );
+  const newUserCount = Number(inc?.rows?.[0]?.ask_count || userUsed + 1);
+  return {
+    allowed: true,
+    reserved: Boolean(inc),
+    today,
+    userRemaining: Math.max(0, userLimit - newUserCount),
+    globalRemaining: Math.max(0, globalLimit - (globalUsed + 1)),
+  };
+}
+
+async function rollbackAskQuota(env, today, userId) {
+  if (!userId || !env.DATABASE_URL) return;
+  await neonQuery(
+    env,
+    "UPDATE ask_usage SET ask_count = GREATEST(0, ask_count - 1) WHERE usage_date = $1 AND telegram_user_id = $2",
+    [today, Number(userId)]
+  );
+}
+
+async function answerAskQuery(question, userId, env, weeklyUrl, ragUrl, statsUrl) {
   if (!env.GEMINI_API_KEY) {
     return "⚠️ Chiave Gemini non configurata sul Worker.";
   }
+
+  const userLimit = Math.max(1, parseInt(env.ASK_DAILY_USER_LIMIT || "5", 10) || 5);
+  const globalLimit = Math.max(1, parseInt(env.ASK_DAILY_GLOBAL_LIMIT || "50", 10) || 50);
+
+  const quota = await checkAndReserveAskQuota(env, userId, userLimit, globalLimit);
+  if (!quota.allowed) {
+    if (quota.reason === "global") {
+      return (
+        `⛔ <b>Limite giornaliero AI del gruppo raggiunto (${globalLimit}/${globalLimit}).</b>\n` +
+        "Il contatore globale si azzera automaticamente a mezzanotte (ora italiana)."
+      );
+    }
+    return (
+      `⛔ <b>Hai utilizzato tutte le tue ${userLimit} domande /ask di oggi (0/${userLimit} residue).</b>\n` +
+      "Il tuo contatore personale si azzera a mezzanotte! Nel frattempo puoi usare <code>/schedina</code>, <code>/radar</code> e <code>/partite</code> senza limiti."
+    );
+  }
+
   const [pool, rag, stats] = await Promise.all([
     fetchJson(weeklyUrl).catch(() => ({})),
     fetchJson(ragUrl).catch(() => ({ teams: {} })),
@@ -389,14 +484,20 @@ async function answerAskQuery(question, env, weeklyUrl, ragUrl, statsUrl) {
     }
   );
   if (!res.ok) {
+    if (quota.reserved) await rollbackAskQuota(env, quota.today, userId);
     return "⚠️ Servizio AI momentaneamente non disponibile, riprova tra poco.";
   }
   const data = await res.json();
   const rawAnswer = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
   const clean = rawAnswer.trim().slice(0, 420);
-  return clean
-    ? `🤖 <b>AI Analyst:</b>\n${escapeHtml(clean)}${DISCLAIMER}`
-    : "⚠️ Nessuna risposta generata dai dati disponibili.";
+  if (!clean) {
+    if (quota.reserved) await rollbackAskQuota(env, quota.today, userId);
+    return "⚠️ Nessuna risposta generata dai dati disponibili.";
+  }
+  const quotaFooter =
+    `\n\n🔋 <i>Domande /ask residue oggi: <b>${quota.userRemaining}/${userLimit}</b> ` +
+    `(Gruppo: ${quota.globalRemaining}/${globalLimit})</i>`;
+  return `🤖 <b>AI Analyst:</b>\n${escapeHtml(clean)}${quotaFooter}${DISCLAIMER}`;
 }
 
 async function tgApi(token, method, body) {
@@ -570,7 +671,7 @@ export default {
         if (!question) {
           reply = "⚠️ Scrivi una domanda dopo il comando. Es: <code>/ask come sta il Milan?</code>";
         } else {
-          reply = await answerAskQuery(question, env, weeklyUrl, ragUrl, statsUrl);
+          reply = await answerAskQuery(question, userId, env, weeklyUrl, ragUrl, statsUrl);
         }
       } else if (cmd === "/settimana") {
         const stakeEur = args[0] ? parseStake(args[0], 5) : await getUserDefaultStake(env, userId, 5);

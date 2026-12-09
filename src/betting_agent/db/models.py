@@ -169,3 +169,11 @@ class ApiBudgetLog(Base):
     called_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     credits_used: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     endpoint: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+
+
+class AskUsage(Base):
+    __tablename__ = "ask_usage"
+
+    usage_date: Mapped[str] = mapped_column(String(16), primary_key=True)
+    telegram_user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ask_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

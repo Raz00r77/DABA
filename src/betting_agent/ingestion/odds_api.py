@@ -7,7 +7,7 @@ import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from betting_agent.db.store import BettingStore
@@ -61,7 +61,7 @@ class TheOddsApiClient(OddsProvider):
     def _has_budget(self, estimated_cost: int = 2) -> bool:
         if not self.store:
             return True
-        month_start = datetime.utcnow().strftime("%Y-%m-01T00:00:00")
+        month_start = datetime.now(timezone.utc).strftime("%Y-%m-01T00:00:00")
         used = self.store.get_api_credits_used("the_odds_api", month_start)
         return (used + estimated_cost) <= (self.monthly_limit - self.reserve_credits)
 
