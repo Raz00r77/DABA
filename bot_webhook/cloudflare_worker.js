@@ -1,14 +1,31 @@
 /**
  * Zero-cost Serverless Telegram Group & Private Bot Webhook (Cloudflare Workers).
  *
+ * - Security: Verifies `X-Telegram-Bot-Api-Secret-Token`, enforces `ALLOWED_CHAT_IDS` for groups,
+ *   and escapes all dynamic strings with `escapeHtml()`.
  * - ZERO external sports/odds/AI API calls on user queries (reads GitHub Pages JSON).
  * - Direct stake sizing in EUR (1€, 2€, 5€, 10€ quick buttons or custom `/schedina 5 smart`).
  * - Persists user default stake in Neon PostgreSQL `users` table via Neon HTTP SQL API.
- * - Crystal-clear Italian bet descriptions (Esito Finale 1/X/2, Doppia Chance 1X/X2, Over/Under, Gol/NoGol).
  */
 
 const DISCLAIMER =
   "\n\n⚠️ <i>Analisi statistiche (+18). Nessuna garanzia di vincita. Gioca responsabilmente.</i>";
+
+function escapeHtml(val) {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function isChatAllowed(chat, env) {
+  if (!chat) return false;
+  if (chat.type === "private") return true;
+  const raw = String(env.ALLOWED_CHAT_IDS || "").trim();
+  if (!raw) return true;
+  const allowed = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  return allowed.includes(String(chat.id));
+}
 
 function parseStake(raw, fallback = 5) {
   const cleaned = String(raw || "").replace("€", "").replace(",", ".").trim();
@@ -22,8 +39,8 @@ function humanizeSelection(leg) {
   const s = String(leg.selection || "").toUpperCase();
   const matchStr = String(leg.match || "");
   const [homeRaw, awayRaw] = matchStr.split(" - ");
-  const home = (homeRaw || "Casa").trim();
-  const away = (awayRaw || "Ospite").trim();
+  const home = escapeHtml((homeRaw || "Casa").trim());
+  const away = escapeHtml((awayRaw || "Ospite").trim());
 
   if (m === "1X2") {
     if (s === "HOME") return `Esito Finale: 1 (Vince ${home})`;
@@ -45,7 +62,7 @@ function humanizeSelection(leg) {
     if (s === "YES") return "GOL (segnano entrambe le squadre)";
     if (s === "NO") return "NO GOL (almeno una squadra non segna)";
   }
-  return `${leg.market} ${leg.selection}`;
+  return escapeHtml(`${leg.market} ${leg.selection}`);
 }
 
 function getNeonSqlUrl(connStr) {
@@ -181,19 +198,19 @@ function formatSlip(slip, stakeEur) {
   const evPct = (Number(slip.expected_value) * 100).toFixed(1);
 
   const lines = [
-    `🎟 <b>SCHEDINA PRONTA — ${slip.profile}</b>`,
+    `🎟 <b>SCHEDINA PRONTA — ${escapeHtml(slip.profile)}</b>`,
     `📌 <b>${slip.legs_count} eventi</b> selezionati (max 1 giocata per partita)`,
     "",
   ];
 
   slip.legs.forEach((leg, i) => {
-    const badgeStr = leg.badge ? ` · ${leg.badge}` : "";
+    const badgeStr = leg.badge ? ` · ${escapeHtml(leg.badge)}` : "";
     const humanPick = humanizeSelection(leg);
-    const reasonLine = leg.reason ? `\n   💬 <i>${leg.reason}</i>` : "";
+    const reasonLine = leg.reason ? `\n   💬 <i>${escapeHtml(leg.reason)}</i>` : "";
     lines.push(
-      `${i + 1}. ⚽ <b>${leg.match}</b> [<code>${leg.league}</code> · ${leg.match_date}]${badgeStr}\n` +
+      `${i + 1}. ⚽ <b>${escapeHtml(leg.match)}</b> [<code>${escapeHtml(leg.league)}</code> · ${escapeHtml(leg.match_date)}]${badgeStr}\n` +
         `   ✅ <b>Giocata: ${humanPick}</b>\n` +
-        `   🏷 Quota: <b>${Number(leg.odds).toFixed(2)}</b> (Min ADM: ${Number(leg.min_odds).toFixed(2)}) · Prob: ${(leg.model_prob * 100).toFixed(0)}% · xG: <code>${leg.xg}</code>` +
+        `   🏷 Quota: <b>${Number(leg.odds).toFixed(2)}</b> (Min ADM: ${Number(leg.min_odds).toFixed(2)}) · Prob: ${(leg.model_prob * 100).toFixed(0)}% · xG: <code>${escapeHtml(leg.xg)}</code>` +
         reasonLine
     );
   });
@@ -217,7 +234,7 @@ function formatRadar(pool) {
   const radar = pool.radar || {};
   const lines = [
     "📡 <b>VALUE &amp; TRAP RADAR</b>",
-    `<i>Aggiornato: ${pool.updated_at || "N/D"}</i>`,
+    `<i>Aggiornato: ${escapeHtml(pool.updated_at || "N/D")}</i>`,
     "",
   ];
 
@@ -226,7 +243,9 @@ function formatRadar(pool) {
   if (sharps.length) {
     sharps.slice(0, 4).forEach((s) => {
       const edge = s.sharp_edge_pct !== null && s.sharp_edge_pct !== undefined ? ` · Sharp ${s.sharp_edge_pct > 0 ? "+" : ""}${s.sharp_edge_pct}%` : "";
-      lines.push(`• [<code>${s.league}</code>] <b>${s.match}</b> → <b>${s.selection}</b> @ ${s.odds} (EV +${s.ev_pct}%${edge})`);
+      lines.push(
+        `• [<code>${escapeHtml(s.league)}</code>] <b>${escapeHtml(s.match)}</b> → <b>${escapeHtml(s.selection)}</b> @ ${s.odds} (EV +${s.ev_pct}%${edge})`
+      );
     });
   } else {
     lines.push("• Nessuna discrepanza sharp rilevata al momento.");
@@ -236,7 +255,9 @@ function formatRadar(pool) {
   lines.push("\n⚠️ <b>Trap Alert (Favorite sopravvalutate da evitare):</b>");
   if (traps.length) {
     traps.slice(0, 4).forEach((t) => {
-      lines.push(`• [<code>${t.league}</code>] <b>${t.match}</b> (${t.selection}) — ${t.reason}`);
+      lines.push(
+        `• [<code>${escapeHtml(t.league)}</code>] <b>${escapeHtml(t.match)}</b> (${escapeHtml(t.selection)}) — ${escapeHtml(t.reason)}`
+      );
     });
   } else {
     lines.push("• Nessuna trappola evidente sul palinsesto.");
@@ -247,10 +268,16 @@ function formatRadar(pool) {
   if (under.length || over.length) {
     lines.push("\n📊 <b>Indice xG Luck / Regressione (ultime 6 gare):</b>");
     if (under.length) {
-      lines.push("📈 <i>Sottovalutate (creano molto ma segnano poco):</i> " + under.map((u) => `${u.team} (+${u.xg_diff} xG)`).join(", "));
+      lines.push(
+        "📈 <i>Sottovalutate (creano molto ma segnano poco):</i> " +
+          under.map((u) => `${escapeHtml(u.team)} (+${u.xg_diff} xG)`).join(", ")
+      );
     }
     if (over.length) {
-      lines.push("📉 <i>Over-performing (a rischio calo):</i> " + over.map((o) => `${o.team} (${o.xg_diff} xG)`).join(", "));
+      lines.push(
+        "📉 <i>Over-performing (a rischio calo):</i> " +
+          over.map((o) => `${escapeHtml(o.team)} (${o.xg_diff} xG)`).join(", ")
+      );
     }
   }
 
@@ -313,6 +340,14 @@ export default {
       return new Response("Deep Analysis Betting Group Bot Webhook OK", { status: 200 });
     }
 
+    // Security #1: Verify Telegram Webhook Secret Token header
+    if (env.TELEGRAM_WEBHOOK_SECRET) {
+      const hdr = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+      if (hdr !== env.TELEGRAM_WEBHOOK_SECRET) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+    }
+
     const update = await request.json();
     const weeklyUrl = env.WEEKLY_POOL_URL || "https://raz00r77.github.io/DABA/data/weekly_pool.json";
     const statsUrl = env.STATS_JSON_URL || "https://raz00r77.github.io/DABA/data/stats.json";
@@ -321,6 +356,9 @@ export default {
     // 1. Handle 1-click inline button callbacks
     if (update.callback_query) {
       const cq = update.callback_query;
+      if (!isChatAllowed(cq.message?.chat, env)) {
+        return new Response("Forbidden", { status: 200 });
+      }
       const data = String(cq.data || "");
       const chatId = cq.message?.chat?.id;
       const msgId = cq.message?.message_id;
@@ -358,6 +396,11 @@ export default {
     // 2. Handle text commands
     const message = update.message;
     if (!message || !message.text) {
+      return new Response("OK", { status: 200 });
+    }
+
+    // Security #2: Enforce ALLOWED_CHAT_IDS whitelist on group/supergroup/channel chats
+    if (!isChatAllowed(message.chat, env)) {
       return new Response("OK", { status: 200 });
     }
 
@@ -424,11 +467,9 @@ export default {
           }
         }
 
-        // First numeric arg is ALWAYS exact stake in EUR (e.g. `/schedina 2`, `/schedina 5 smart`, `/schedina 5 8`)
         if (numericArgs.length >= 1) {
           stakeEur = parseStake(numericArgs[0], stakeEur);
         }
-        // Second numeric arg (if 2..15) is custom number of legs (e.g. `/schedina 5 8`)
         if (numericArgs.length >= 2 && Number.isInteger(numericArgs[1]) && numericArgs[1] >= 2 && numericArgs[1] <= 15) {
           customLegs = numericArgs[1];
           mode = "custom";
@@ -437,7 +478,7 @@ export default {
         const pool = await fetchJson(weeklyUrl);
         const resolved = resolveSlip(pool, mode, customLegs);
         if (!resolved) {
-          reply = `⏳ Nessuna schedina disponibile al momento (aggiornamento: ${pool.updated_at || "N/D"}).`;
+          reply = `⏳ Nessuna schedina disponibile al momento (aggiornamento: ${escapeHtml(pool.updated_at || "N/D")}).`;
         } else {
           reply = formatSlip(resolved.slip, stakeEur);
           replyMarkup = slipKeyboard(
@@ -455,7 +496,7 @@ export default {
         const pool = await fetchJson(weeklyUrl);
         const lines = [
           `📅 <b>PIANO SETTIMANALE COMPLETO</b> (Puntata base: <b>${stakeEur.toFixed(2)} €</b>)`,
-          `<i>Aggiornato: ${pool.updated_at} · Match analizzati: ${pool.matches_count}</i>`,
+          `<i>Aggiornato: ${escapeHtml(pool.updated_at)} · Match analizzati: ${pool.matches_count}</i>`,
           "",
         ];
         if (pool.singles && pool.singles.length > 0) {
@@ -463,7 +504,7 @@ export default {
           const win = (stakeEur * Number(top.odds)).toFixed(2);
           lines.push(
             `🎯 <b>Singola Top (+EV)</b> — Puntata: <b>${stakeEur.toFixed(2)} €</b> → Vincita: <b>${win} €</b>\n` +
-              `   • ${top.match}: <b>${humanizeSelection(top)}</b> @ ${top.odds}`
+              `   • ${escapeHtml(top.match)}: <b>${humanizeSelection(top)}</b> @ ${top.odds}`
           );
         }
         for (const key of ["safe", "smart", "bomba", "superbomba", "jackpot"]) {
@@ -471,7 +512,7 @@ export default {
           if (!s) continue;
           const win = (stakeEur * Number(s.total_odds)).toFixed(2);
           lines.push(
-            `\n🎟 <b>${s.profile}</b> (${s.legs_count} eventi)\n` +
+            `\n🎟 <b>${escapeHtml(s.profile)}</b> (${s.legs_count} eventi)\n` +
               `   • Quota <b>${s.total_odds}</b> · Puntata <b>${stakeEur.toFixed(2)} €</b> → Vincita: <b>${win} €</b>`
           );
         }
@@ -499,9 +540,9 @@ export default {
           const lines = [`🎯 <b>MIGLIORI SINGOLE VALUE (+EV)</b> (Puntata: ${stakeEur.toFixed(2)} €)`, ""];
           pool.singles.forEach((s, i) => {
             const win = (stakeEur * Number(s.odds)).toFixed(2);
-            const reasonLine = s.reason ? `\n   💬 <i>${s.reason}</i>` : "";
+            const reasonLine = s.reason ? `\n   💬 <i>${escapeHtml(s.reason)}</i>` : "";
             lines.push(
-              `${i + 1}. ⚽ <b>${s.match}</b> [<code>${s.league}</code>]\n` +
+              `${i + 1}. ⚽ <b>${escapeHtml(s.match)}</b> [<code>${escapeHtml(s.league)}</code>]\n` +
                 `   ✅ <b>Giocata: ${humanizeSelection(s)}</b>\n` +
                 `   🏷 Quota: <b>${s.odds}</b> (Min ADM: ${s.min_odds}) · EV: <b>+${(s.ev * 100).toFixed(1)}%</b>\n` +
                 `   💵 Puntata: <b>${stakeEur.toFixed(2)} €</b> → Vincita pot.: <b>${win} €</b>` +
@@ -518,8 +559,8 @@ export default {
           const lines = ["📋 <b>MATCH DELLA SETTIMANA (Modello Quantitativo)</b>", ""];
           pool.matches.slice(0, 14).forEach((m) => {
             lines.push(
-              `• [<code>${m.league}</code>] <b>${m.match}</b> (${m.match_date})\n` +
-                `  xG: <code>${m.xg}</code> | 1: ${m.prob_1}% · X: ${m.prob_x}% · 2: ${m.prob_2}% · Over 2.5: ${m.prob_over25}%`
+              `• [<code>${escapeHtml(m.league)}</code>] <b>${escapeHtml(m.match)}</b> (${escapeHtml(m.match_date)})\n` +
+                `  xG: <code>${escapeHtml(m.xg)}</code> | 1: ${m.prob_1}% · X: ${m.prob_x}% · 2: ${m.prob_2}% · Over 2.5: ${m.prob_over25}%`
             );
           });
           reply = lines.join("\n");
@@ -527,13 +568,13 @@ export default {
       } else if (cmd === "/stats") {
         const stats = await fetchJson(statsUrl);
         reply =
-          `📊 <b>STATISTICHE LIVE</b> (${stats.updated_at})\n\n` +
+          `📊 <b>STATISTICHE LIVE</b> (${escapeHtml(stats.updated_at)})\n\n` +
           `✅ Vinte: <b>${stats.wins}</b> | ❌ Perse: <b>${stats.losses}</b>\n` +
           `🎯 Win Rate: <b>${stats.win_rate_pct}%</b>\n` +
           `💵 Profitto: <b>${stats.total_pnl_units >= 0 ? "+" : ""}${stats.total_pnl_units}u</b>\n` +
           `📈 Yield (ROI): <b>${stats.yield_pct >= 0 ? "+" : ""}${stats.yield_pct}%</b>\n` +
           `⚖️ CLV Medio: <b>${stats.avg_clv_pct >= 0 ? "+" : ""}${stats.avg_clv_pct}%</b>\n\n` +
-          `🌐 Storico Completo: ${dashUrl}`;
+          `🌐 Storico Completo: ${escapeHtml(dashUrl)}`;
       } else if (cmd === "/bankroll") {
         const amount = parseStake(args[0], 200);
         const unit = (amount / 100).toFixed(2);
