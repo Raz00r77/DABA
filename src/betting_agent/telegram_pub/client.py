@@ -54,3 +54,24 @@ class TelegramPublisher:
         if res.get("ok"):
             return int(res["result"]["message_id"])
         return None
+
+    def pin_message(self, message_id: int, disable_notification: bool = True) -> bool:
+        """Pin an existing message in the Telegram channel/group."""
+        if not self.bot_token or not self.channel_id:
+            return False
+        url = f"https://api.telegram.org/bot{self.bot_token}/pinChatMessage"
+        payload = {
+            "chat_id": self.channel_id,
+            "message_id": int(message_id),
+            "disable_notification": disable_notification,
+        }
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15.0) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+        return bool(res.get("ok"))

@@ -31,8 +31,11 @@ from betting_agent.strategy.weekly_builder import build_weekly_pool_payload, sav
 from betting_agent.telegram_pub.client import TelegramPublisher
 from betting_agent.telegram_pub.formatter import (
     format_monthly_audit_message,
+    format_no_bet_alert,
     format_pick_message,
+    format_pinned_welcome_message,
     format_post_mortem_message,
+    format_radar_channel_message,
     format_settlement_recap,
 )
 
@@ -118,7 +121,7 @@ def cmd_tune(store: BettingStore, league_code: str = "ALL") -> None:
         )
 
 
-def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
+def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: bool = False) -> None:
     env = get_env_settings()
     cfg = get_strategy_config()
     leagues = get_leagues_config(only_enabled=True)
@@ -226,12 +229,21 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
     pool_path = save_weekly_pool(weekly_payload, output_dir="docs")
     print(f"[WEEKLY POOL] Saved {len(matches_summary)} matches & {len(weekly_payload['presets'])} presets to {pool_path}")
 
+    publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
+    if publish and publish_radar and (
+        radar_data.get("sharp_signals")
+        or radar_data.get("trap_alerts")
+        or radar_data.get("undervalued_teams")
+    ):
+        radar_msg = format_radar_channel_message(radar_data, updated_at=weekly_payload["updated_at"])
+        publisher.send_message(radar_msg, dashboard_url=env.dashboard_url)
+
     portfolio = build_portfolio(all_candidates, cfg=cfg)
     if not portfolio:
         print("No +EV picks met the strict threshold today.")
         return
 
-    publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
+    no_bet_published = 0
     for pick in portfolio[: cfg.agent.max_candidates_per_run]:
         primary_leg = pick.legs[0]
         weather = fetch_stadium_weather(primary_leg.home_team)
@@ -245,6 +257,12 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
         )
         if report.risk_flag == "NO_BET":
             print(f"[SKIP] Agent flagged NO_BET on {primary_leg.home_team} vs {primary_leg.away_team}")
+            if publish and no_bet_published < 2:
+                publisher.send_message(
+                    format_no_bet_alert(pick, report),
+                    disable_notification=True,
+                )
+                no_bet_published += 1
             continue
         if report.risk_flag == "REDUCE_STAKE":
             pick.stake_units = round(pick.stake_units * report.stake_multiplier, 2)
@@ -371,6 +389,18 @@ def cmd_monthly_audit(
     return report
 
 
+def cmd_publish_pinned() -> None:
+    env = get_env_settings()
+    publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
+    msg = format_pinned_welcome_message(env.dashboard_url)
+    msg_id = publisher.send_message(msg, dashboard_url=env.dashboard_url)
+    if msg_id:
+        pinned = publisher.pin_message(msg_id, disable_notification=True)
+        print(f"[PINNED] Sent welcome message #{msg_id} | pinned={pinned}")
+    else:
+        print("[WARN] Could not send pinned welcome message (check TELEGRAM_BOT_TOKEN/CHANNEL_ID).")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="betting-agent", description="Deep Analysis Betting Agent CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -386,6 +416,9 @@ def main(argv: list[str] | None = None) -> int:
 
     an = sub.add_parser("run-analysis", help="Run quantitative + AI analysis on upcoming matches")
     an.add_argument("--publish", action="store_true", help="Publish picks to Telegram channel")
+    an.add_argument("--publish-radar", action="store_true", help="Also publish Weekly Value & Trap Radar post")
+
+    sub.add_parser("publish-pinned", help="Send and pin the channel welcome/guide message")
 
     st = sub.add_parser("settle", help="Settle pending picks and optionally post recap")
     st.add_argument("--publish", action="store_true", help="Publish settlement recap to Telegram")
@@ -414,7 +447,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "tune":
             cmd_tune(store, league_code=args.league)
         elif args.command == "run-analysis":
-            cmd_run_analysis(store, publish=args.publish)
+            cmd_run_analysis(store, publish=args.publish, publish_radar=args.publish_radar)
+        elif args.command == "publish-pinned":
+            cmd_publish_pinned()
         elif args.command == "settle":
             cmd_settle(store, publish=args.publish)
         elif args.command == "build-dashboard":

@@ -158,3 +158,84 @@ def format_monthly_audit_message(
         )
     lines.extend(["", disclaimer])
     return "\n".join(lines)
+
+
+def format_pinned_welcome_message(dashboard_url: str) -> str:
+    return (
+        "📌 <b>BENVENUTI IN DEEP ANALYSIS BETTING</b>\n"
+        "<i>Analisi quantitative + AI su Serie A, Serie B, Premier, Bundesliga &amp; Coppe Europee</i>\n\n"
+        "1️⃣ <b>Unità (1u = 1%)</b>: ogni giocata indica lo stake in unità (su base 100u) per proteggere il bankroll.\n"
+        "2️⃣ <b>Quota Min. ADM</b>: è la quota minima accettabile sul tuo bookmaker (SNAI, Sisal, Bet365, ecc.) per mantenere vantaggio statistico (+EV).\n"
+        "3️⃣ <b>Bot Interattivo</b>: usa nel gruppo <code>/schedina</code>, <code>/settimana</code>, <code>/radar</code> e <code>/help</code>.\n\n"
+        f"📊 <b>Statistiche &amp; Storico Live:</b> {html.escape(dashboard_url)}\n"
+        + DEFAULT_DISCLAIMER
+    )
+
+
+def format_radar_channel_message(
+    radar_data: dict[str, Any],
+    updated_at: str = "",
+    disclaimer: str = DEFAULT_DISCLAIMER,
+) -> str:
+    lines = [
+        "📡 <b>RADAR SETTIMANALE — VALUE &amp; TRAP ALERT</b>",
+        f"<i>Aggiornato: {html.escape(updated_at)}</i>" if updated_at else "",
+        "",
+    ]
+    sharps = radar_data.get("sharp_signals") or []
+    lines.append("💎 <b>Sharp Money vs Quote EU/ADM:</b>")
+    if sharps:
+        for s in sharps[:4]:
+            lines.append(
+                f"• [<code>{html.escape(str(s.get('league', '')))}</code>] "
+                f"<b>{html.escape(str(s.get('match', '')))}</b> → "
+                f"<b>{html.escape(str(s.get('selection', '')))}</b> @ {s.get('odds')} (EV +{s.get('ev_pct')}%)"
+            )
+    else:
+        lines.append("• Nessuna discrepanza sharp rilevata.")
+
+    traps = radar_data.get("trap_alerts") or []
+    lines.append("\n⚠️ <b>Trap Alert (Favorite sopravvalutate):</b>")
+    if traps:
+        for t in traps[:4]:
+            lines.append(
+                f"• [<code>{html.escape(str(t.get('league', '')))}</code>] "
+                f"<b>{html.escape(str(t.get('match', '')))}</b> — {html.escape(str(t.get('reason', '')))}"
+            )
+    else:
+        lines.append("• Nessuna trappola evidente sul palinsesto.")
+
+    under = radar_data.get("undervalued_teams") or []
+    over = radar_data.get("overperforming_teams") or []
+    if under or over:
+        lines.append("\n📊 <b>Indice xG Luck (ultime 6 gare):</b>")
+        if under:
+            lines.append(
+                "📈 <i>Sottovalutate (xG &gt;&gt; Gol):</i> "
+                + ", ".join(f"{html.escape(u['team'])} (+{u['xg_diff']} xG)" for u in under[:4])
+            )
+        if over:
+            lines.append(
+                "📉 <i>Over-performing (rischio calo):</i> "
+                + ", ".join(f"{html.escape(o['team'])} ({o['xg_diff']} xG)" for o in over[:4])
+            )
+
+    lines.extend(["", disclaimer])
+    return "\n".join(line for line in lines if line is not None)
+
+
+def format_no_bet_alert(
+    pick: PortfolioPick,
+    report: DeepAnalysisReport,
+    disclaimer: str = DEFAULT_DISCLAIMER,
+) -> str:
+    leg = pick.legs[0]
+    match_lbl = html.escape(f"{leg.home_team} vs {leg.away_team}")
+    reason = html.escape(report.rationale_it or "Rischio esogeno rilevato su news/meteo/formazioni.")
+    return (
+        "🛡 <b>NO-BET ALERT — PROTEZIONE BANKROLL</b>\n\n"
+        f"⚽ <b>{match_lbl}</b> [<code>{html.escape(leg.league_code)}</code>]\n"
+        f"❌ Segnale quantitativo (+{pick.expected_value * 100:.1f}% EV) <b>scartato</b> dall'agente AI.\n"
+        f"🧠 <i>{reason}</i>\n\n"
+        + disclaimer
+    )

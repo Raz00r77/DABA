@@ -34,7 +34,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
-        run: betting-agent run-analysis --publish
+        run: betting-agent run-analysis --publish --publish-radar
 
       - name: Publish updated weekly_pool.json to GitHub Pages
         run: |
