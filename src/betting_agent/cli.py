@@ -27,6 +27,7 @@ from betting_agent.ingestion.weather import fetch_stadium_weather
 from betting_agent.models.predictor import MatchPredictor
 from betting_agent.models.radar import compute_value_and_trap_radar
 from betting_agent.strategy.portfolio import BetCandidate, build_portfolio, extract_candidates
+from betting_agent.strategy.rag_context import build_rag_context, save_rag_context
 from betting_agent.strategy.weekly_builder import build_weekly_pool_payload, save_weekly_pool
 from betting_agent.telegram_pub.client import TelegramPublisher
 from betting_agent.telegram_pub.formatter import (
@@ -227,7 +228,9 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         tags_map=tags_map,
     )
     pool_path = save_weekly_pool(weekly_payload, output_dir="docs")
-    print(f"[WEEKLY POOL] Saved {len(matches_summary)} matches & {len(weekly_payload['presets'])} presets to {pool_path}")
+    rag_payload = build_rag_context(finished, scheduled)
+    rag_path = save_rag_context(rag_payload, output_dir="docs")
+    print(f"[WEEKLY POOL] Saved {len(matches_summary)} matches & {len(weekly_payload['presets'])} presets to {pool_path} (+ {rag_path})")
 
     publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
     if publish and publish_radar and (
@@ -308,7 +311,10 @@ def cmd_settle(store: BettingStore, publish: bool = False) -> None:
 def cmd_build_dashboard(store: BettingStore, output_dir: str = "docs") -> None:
     summary = store.get_performance_summary()
     index_path = build_static_dashboard(summary, output_dir=output_dir)
-    print(f"[DASHBOARD] Built static dashboard at {index_path}")
+    finished = store.get_matches(status="FINISHED")
+    scheduled = store.get_matches(status="SCHEDULED")
+    rag_path = save_rag_context(build_rag_context(finished, scheduled), output_dir=output_dir)
+    print(f"[DASHBOARD] Built static dashboard at {index_path} (+ {rag_path})")
 
 
 def cmd_post_mortem(store: BettingStore, days: int = 7, publish: bool = False) -> None:

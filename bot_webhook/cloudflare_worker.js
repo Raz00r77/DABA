@@ -309,6 +309,7 @@ function formatHelp(savedStake) {
     "• <code>/settimana 5</code> — Mostra tutte le schedine della settimana in un colpo solo.\n" +
     "• <code>/singole 10</code> — Migliori giocate <b>Singole +EV</b> (le più profittevoli nel lungo periodo).\n" +
     "• <code>/radar</code> — <b>Value &amp; Trap Radar</b>: quote sharp, favorite trappola e squadre sottovalutate sugli xG.\n" +
+    "• <code>/ask &lt;domanda&gt;</code> — Chiedi all'AI sui dati reali (es. <code>/ask come sta il Milan?</code>).\n" +
     "• <code>/partite</code> — Elenco match della settimana con xG attesi e probabilità 1/X/2.\n" +
     "• <code>/bankroll 200</code> — Ti dice quanto puntare su ogni profilo dato un bankroll totale (es. 200 €).\n" +
     "• <code>/stats</code> — Rendimento reale e trasparente (Yield, Win Rate, CLV).\n\n" +
@@ -324,6 +325,78 @@ async function fetchJson(url) {
   const res = await fetch(url, { cf: { cacheTtl: 180, cacheEverything: true } });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
+}
+
+async function answerAskQuery(question, env, weeklyUrl, ragUrl, statsUrl) {
+  if (!env.GEMINI_API_KEY) {
+    return "⚠️ Chiave Gemini non configurata sul Worker.";
+  }
+  const [pool, rag, stats] = await Promise.all([
+    fetchJson(weeklyUrl).catch(() => ({})),
+    fetchJson(ragUrl).catch(() => ({ teams: {} })),
+    fetchJson(statsUrl).catch(() => ({})),
+  ]);
+
+  const tokens = question
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3);
+
+  const allTeams = rag.teams || {};
+  const matchedTeams = {};
+  for (const [name, info] of Object.entries(allTeams)) {
+    const low = name.toLowerCase();
+    if (tokens.some((t) => low.includes(t))) {
+      matchedTeams[name] = info;
+    }
+  }
+
+  const allMatches = pool.matches || [];
+  let matchedMatches = allMatches.filter((m) =>
+    tokens.some((t) => String(m.match || "").toLowerCase().includes(t))
+  );
+  if (!matchedMatches.length) {
+    matchedMatches = allMatches.slice(0, 6);
+  }
+
+  const contextObj = {
+    stats: {
+      yield_pct: stats.yield_pct,
+      win_rate_pct: stats.win_rate_pct,
+      avg_clv_pct: stats.avg_clv_pct,
+      settled_picks: stats.settled_picks,
+    },
+    radar: pool.radar || {},
+    matches: matchedMatches.slice(0, 8),
+    teams_form: matchedTeams,
+    top_singles: (pool.singles || []).slice(0, 3),
+  };
+
+  const prompt =
+    "Sei l'assistente quantitativo di Deep Analysis Betting. Rispondi in italiano chiaro (MAX 380 caratteri) " +
+    "basandoti ESCLUSIVAMENTE sui dati JSON forniti sotto. Se un dato non è presente nel JSON, dillo chiaramente senza inventare.\n\n" +
+    `DOMANDA: ${question}\n` +
+    `DATI: ${JSON.stringify(contextObj)}`;
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+      }),
+    }
+  );
+  if (!res.ok) {
+    return "⚠️ Servizio AI momentaneamente non disponibile, riprova tra poco.";
+  }
+  const data = await res.json();
+  const rawAnswer = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  const clean = rawAnswer.trim().slice(0, 420);
+  return clean
+    ? `🤖 <b>AI Analyst:</b>\n${escapeHtml(clean)}${DISCLAIMER}`
+    : "⚠️ Nessuna risposta generata dai dati disponibili.";
 }
 
 async function tgApi(token, method, body) {
@@ -351,6 +424,7 @@ export default {
     const update = await request.json();
     const weeklyUrl = env.WEEKLY_POOL_URL || "https://raz00r77.github.io/DABA/data/weekly_pool.json";
     const statsUrl = env.STATS_JSON_URL || "https://raz00r77.github.io/DABA/data/stats.json";
+    const ragUrl = env.RAG_CONTEXT_URL || "https://raz00r77.github.io/DABA/data/rag_context.json";
     const dashUrl = env.DASHBOARD_URL || "https://raz00r77.github.io/DABA/";
 
     // 1. Handle 1-click inline button callbacks
@@ -491,6 +565,13 @@ export default {
       } else if (cmd === "/radar") {
         const pool = await fetchJson(weeklyUrl);
         reply = formatRadar(pool);
+      } else if (cmd === "/ask") {
+        const question = args.join(" ").trim();
+        if (!question) {
+          reply = "⚠️ Scrivi una domanda dopo il comando. Es: <code>/ask come sta il Milan?</code>";
+        } else {
+          reply = await answerAskQuery(question, env, weeklyUrl, ragUrl, statsUrl);
+        }
       } else if (cmd === "/settimana") {
         const stakeEur = args[0] ? parseStake(args[0], 5) : await getUserDefaultStake(env, userId, 5);
         const pool = await fetchJson(weeklyUrl);
