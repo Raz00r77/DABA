@@ -79,3 +79,4 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | 2026-12-09 | `v1.6` | Rubrica Radar Settimanale sul canale (`--publish-radar` Gio/Ven), avvisi silenziosi `NO-BET ALERT` e comando `publish-pinned` con `pinChatMessage` | ✅ Test suite OK & Push main |
 | 2026-12-09 | `v1.6.1` | Security Hardening (Safe Score 9/10): `X-Telegram-Bot-Api-Secret-Token`, whitelist `ALLOWED_CHAT_IDS` e `escapeHtml()` nel Worker + messaggio fissato attivo | ✅ Test suite OK & Worker protetto |
 | 2026-12-09 | `v1.7` | Comando `/ask <domanda>` (JSON-Grounded RAG su `rag_context.json`, `weekly_pool.json` e `stats.json` via Gemini 2.5 Flash) + `setMyCommands` aggiornato | ✅ Test suite OK & Worker aggiornato |
+| 2026-12-09 | `v1.7.1` | Aggiornato modello Gemini a `gemini-3.5-flash-lite` (fix HTTP 404 su `gemini-2.5-flash`) su Worker e pipeline Python | ✅ Verificato HTTP 200 & Worker ridistribuito |

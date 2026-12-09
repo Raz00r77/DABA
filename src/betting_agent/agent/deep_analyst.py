@@ -15,7 +15,7 @@ def analyze_pick_with_agent(
     news_snippets: list[str] | None = None,
     injuries_summary: list[str] | None = None,
     gemini_api_key: str = "",
-    model_name: str = "gemini-2.5-flash",
+    model_name: str = "gemini-3.5-flash-lite",
 ) -> DeepAnalysisReport:
     """Run qualitative validation via Gemini Flash (free tier) or deterministic fallback."""
     news_snippets = news_snippets or []
@@ -152,7 +152,7 @@ def generate_batch_leg_insights(
     radar_data: dict[str, Any] | None = None,
     weather_by_match: dict[int, str] | None = None,
     gemini_api_key: str = "",
-    model_name: str = "gemini-2.5-flash",
+    model_name: str = "gemini-3.5-flash-lite",
     max_batch: int = 18,
 ) -> dict[str, dict[str, Any]]:
     """Generate concise reasons AND structured operational tags in 1 single batch Gemini call + fallback."""
@@ -233,7 +233,7 @@ def generate_batch_leg_reasons(
     candidates: list[BetCandidate],
     radar_data: dict[str, Any] | None = None,
     gemini_api_key: str = "",
-    model_name: str = "gemini-2.5-flash",
+    model_name: str = "gemini-3.5-flash-lite",
     max_batch: int = 18,
 ) -> dict[str, str]:
     """Backwards-compatible wrapper returning only the reason string per candidate key."""
@@ -251,7 +251,7 @@ def generate_weekly_post_mortem(
     settled_picks: list[dict[str, Any]],
     summary: dict[str, Any],
     gemini_api_key: str = "",
-    model_name: str = "gemini-2.5-flash",
+    model_name: str = "gemini-3.5-flash-lite",
 ) -> str:
     """1 weekly Gemini Flash call explaining wins/losses (xG variance vs model issues) + fallback."""
     if not settled_picks:

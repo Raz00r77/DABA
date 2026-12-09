@@ -84,7 +84,7 @@ class SchedinaConfig:
 
 @dataclass
 class AgentConfig:
-    model_name: str = "gemini-2.5-flash"
+    model_name: str = "gemini-3.5-flash-lite"
     max_candidates_per_run: int = 8
     allow_stake_reduction_on_risk: bool = True
 
