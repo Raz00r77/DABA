@@ -73,3 +73,4 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | :--- | :--- | :--- | :--- |
 | 2026-12-09 | `v1.0` | Setup completo serverless (Neon + GitHub Actions + Cloudflare Worker + GitHub Pages + `weekly_pool.json`) | ✅ Online e verificato |
 | 2026-12-09 | `v1.1–v1.4` | Espansione `E0`/`D1`/`UCL`/`UEL`, `betting-agent tune`, batch `reason`, `/radar`, UX bot 1-click, `/setbudget` su Neon, dashboard SVG | ✅ Test suite OK & Worker aggiornato |
+| 2026-12-09 | `v1.4.1` | Aggiunti profili high-multiplier `superbomba` (9 leg, 0.2u) e `jackpot` (12 leg, 0.1u) + catena bot estendibile fino a 15 leg | ✅ Test suite OK & Worker aggiornato |

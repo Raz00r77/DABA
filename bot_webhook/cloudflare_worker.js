@@ -76,7 +76,7 @@ function buildDynamicSlip(pool, targetLegs, profileLabel) {
   const candidates = pool.ranked_candidates || [];
   if (!candidates.length) return null;
 
-  const n = Math.max(2, Math.min(10, Math.min(targetLegs, candidates.length)));
+  const n = Math.max(2, Math.min(15, Math.min(targetLegs, candidates.length)));
   const legs = candidates.slice(0, n);
 
   let totOdds = 1.0;
@@ -89,7 +89,7 @@ function buildDynamicSlip(pool, targetLegs, profileLabel) {
   totProb = Number(totProb.toFixed(4));
   const ev = Number((totProb * totOdds - 1.0).toFixed(4));
   const minOdds = totProb > 0 ? Number((1.0 / totProb).toFixed(2)) : 999.0;
-  const stakePct = Number(Math.max(0.0025, 0.022 / Math.sqrt(n)).toFixed(4));
+  const stakePct = Number(Math.max(0.001, 0.022 / Math.pow(n, 0.85)).toFixed(4));
 
   return {
     profile: profileLabel || `CATENA ${n} EVENTI`,
@@ -105,26 +105,32 @@ function buildDynamicSlip(pool, targetLegs, profileLabel) {
 }
 
 function resolveSlip(pool, mode, budget, customLegs) {
-  if (["safe", "smart", "bomba"].includes(mode) && !customLegs) {
+  if (["safe", "smart", "bomba", "superbomba", "jackpot"].includes(mode) && !customLegs) {
     if (pool.presets && pool.presets[mode]) {
       return { slip: pool.presets[mode], mode, legsCount: pool.presets[mode].legs_count };
     }
   }
-  const n = customLegs || (mode === "safe" ? 2 : mode === "bomba" ? 6 : 4);
+  const fallbackLegs = { safe: 2, smart: 4, bomba: 6, superbomba: 9, jackpot: 12 };
+  const n = customLegs || fallbackLegs[mode] || 4;
   const slip = buildDynamicSlip(pool, n, `CATENA ${n} EVENTI`);
   return slip ? { slip, mode: "custom", legsCount: slip.legs_count } : null;
 }
 
 function slipKeyboard(mode, budget, legsCount, maxLegs) {
   const b = Math.round(budget);
-  const nextN = Math.min(10, legsCount + 1);
+  const cap = Math.min(15, maxLegs || 15);
+  const nextN = Math.min(cap, legsCount + 1);
   const row1 = [
     { text: "🛡 Safe", callback_data: `slip:safe:${b}:0` },
     { text: "⚡ Smart", callback_data: `slip:smart:${b}:0` },
     { text: "💣 Bomba", callback_data: `slip:bomba:${b}:0` },
   ];
-  const rows = [row1];
-  if (legsCount < Math.min(10, maxLegs || 10)) {
+  const row2 = [
+    { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${b}:0` },
+    { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${b}:0` },
+  ];
+  const rows = [row1, row2];
+  if (legsCount < cap) {
     rows.push([{ text: `➕ Aggiungi evento (${nextN} leg)`, callback_data: `slip:custom:${b}:${nextN}` }]);
   }
   rows.push([
@@ -307,7 +313,7 @@ export default {
           "⚽ <b>Deep Analysis Betting Bot</b>\n" +
           "<i>Serie A, Serie B, Premier League, Bundesliga &amp; Coppe Europee</i>\n\n" +
           "Comandi rapidi (0 chiamate API per query):\n" +
-          "• <code>/schedina [budget] [safe|smart|bomba|N]</code> — Genera schedina 1-click (anche 2–10 eventi)\n" +
+          "• <code>/schedina [budget] [safe|smart|bomba|superbomba|jackpot|N]</code> — Schedina 1-click (fino a 15 leg)\n" +
           `• <code>/setbudget [euro]</code> — Salva il tuo bankroll su Neon (attuale: <b>${saved.toFixed(0)} €</b>)\n` +
           "• <code>/radar</code> — Sharp Money, Trap Alert &amp; Indice xG Luck\n" +
           "• <code>/settimana [budget]</code> — Piano settimanale multi-importo\n" +
@@ -320,6 +326,10 @@ export default {
               { text: "🛡 Safe", callback_data: `slip:safe:${Math.round(saved)}:0` },
               { text: "⚡ Smart", callback_data: `slip:smart:${Math.round(saved)}:0` },
               { text: "💣 Bomba", callback_data: `slip:bomba:${Math.round(saved)}:0` },
+            ],
+            [
+              { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${Math.round(saved)}:0` },
+              { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${Math.round(saved)}:0` },
             ],
           ],
         };
@@ -341,16 +351,16 @@ export default {
 
         for (const a of args) {
           const low = a.toLowerCase();
-          if (["safe", "smart", "bomba"].includes(low)) {
+          if (["safe", "smart", "bomba", "superbomba", "jackpot"].includes(low)) {
             mode = low;
           } else if (!isNaN(parseFloat(a))) {
             const val = parseFloat(a);
-            if (val >= 2 && val <= 10 && Number.isInteger(val) && args.length >= 2) {
+            if (val >= 2 && val <= 15 && Number.isInteger(val) && args.length >= 2) {
               customLegs = val;
               mode = "custom";
-            } else if (val >= 10) {
+            } else if (val >= 16) {
               budget = parseBudget(val, budget);
-            } else if (val >= 2 && val <= 10 && Number.isInteger(val)) {
+            } else if (val >= 2 && val <= 15 && Number.isInteger(val)) {
               customLegs = val;
               mode = "custom";
             }
@@ -390,7 +400,7 @@ export default {
               (top.reason ? `   💡 <i>${top.reason}</i>` : "")
           );
         }
-        for (const key of ["safe", "smart", "bomba"]) {
+        for (const key of ["safe", "smart", "bomba", "superbomba", "jackpot"]) {
           const s = pool.presets && pool.presets[key];
           if (!s) continue;
           const eur = (budget * s.recommended_stake_pct).toFixed(2);
@@ -407,6 +417,10 @@ export default {
               { text: "🛡 Safe", callback_data: `slip:safe:${Math.round(budget)}:0` },
               { text: "⚡ Smart", callback_data: `slip:smart:${Math.round(budget)}:0` },
               { text: "💣 Bomba", callback_data: `slip:bomba:${Math.round(budget)}:0` },
+            ],
+            [
+              { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${Math.round(budget)}:0` },
+              { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${Math.round(budget)}:0` },
             ],
           ],
         };
@@ -462,7 +476,9 @@ export default {
           `• Singola Core (2.0u) = <b>${(amount * 0.02).toFixed(2)} €</b>\n` +
           `• Schedina SAFE (2.0u) = <b>${(amount * 0.02).toFixed(2)} €</b>\n` +
           `• Schedina SMART (1.0u) = <b>${(amount * 0.01).toFixed(2)} €</b>\n` +
-          `• Schedina BOMBA (0.4u) = <b>${(amount * 0.004).toFixed(2)} €</b>`;
+          `• Schedina BOMBA (0.4u) = <b>${(amount * 0.004).toFixed(2)} €</b>\n` +
+          `• SUPERBOMBA 9 leg (0.2u) = <b>${(amount * 0.002).toFixed(2)} €</b>\n` +
+          `• JACKPOT 12 leg (0.1u) = <b>${(amount * 0.001).toFixed(2)} €</b>`;
       } else {
         return new Response("OK", { status: 200 });
       }

@@ -125,9 +125,9 @@ def build_weekly_pool_payload(
         if len(singles) >= 5:
             break
 
-    # 2. Ranked candidates (top 12 uncorrelated legs across distinct matches for extendable chain)
+    # 2. Ranked candidates (top 16 uncorrelated legs across distinct matches for extendable chain)
     ranked_raw = sorted(
-        [c for c in candidates if c.model_prob >= 0.40 and c.ev >= -0.04],
+        [c for c in candidates if c.model_prob >= 0.35 and c.ev >= -0.05],
         key=lambda c: (c.ev + 0.25 * c.model_prob),
         reverse=True,
     )
@@ -138,7 +138,7 @@ def build_weekly_pool_payload(
             continue
         seen_ranked_matches.add(c.match_id)
         ranked_candidates.append(_leg_dict(c, reasons, badges))
-        if len(ranked_candidates) >= 12:
+        if len(ranked_candidates) >= 16:
             break
 
     presets = {
@@ -172,6 +172,28 @@ def build_weekly_pool_payload(
             min_ev=-0.03,
             max_odds_total=22.0,
             stake_pct=0.004,
+            reasons=reasons,
+            badges=badges,
+        ),
+        "superbomba": _build_slip_from_pool(
+            candidates,
+            slip_name="SUPERBOMBA (9 Eventi · Alto Moltiplicatore)",
+            target_legs=9,
+            min_prob=0.38,
+            min_ev=-0.04,
+            max_odds_total=120.0,
+            stake_pct=0.002,
+            reasons=reasons,
+            badges=badges,
+        ),
+        "jackpot": _build_slip_from_pool(
+            candidates,
+            slip_name="JACKPOT (12 Eventi · Multipla Gigante)",
+            target_legs=12,
+            min_prob=0.35,
+            min_ev=-0.05,
+            max_odds_total=500.0,
+            stake_pct=0.001,
             reasons=reasons,
             badges=badges,
         ),
