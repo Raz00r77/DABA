@@ -64,10 +64,7 @@ def cmd_ingest_history(store: BettingStore) -> None:
         if m.get("home_xg") is None:
             pred_xg = proxy.predict_match(m)
             if pred_xg:
-                store.conn.execute(
-                    "UPDATE matches SET home_xg = ?, away_xg = ?, is_proxy_xg = 1 WHERE id = ?",
-                    (pred_xg[0], pred_xg[1], m["id"]),
-                )
+                store.update_match_proxy_xg(m["id"], pred_xg[0], pred_xg[1])
                 imputed += 1
     store.conn.commit()
     print(f"[DONE] Total ingested: {total_matches} | Proxy-xG imputed: {imputed}")
@@ -212,8 +209,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
         if publish:
             msg_id = publisher.send_message(msg, dashboard_url=env.dashboard_url)
             if msg_id:
-                store.conn.execute("UPDATE picks SET telegram_message_id = ? WHERE id = ?", (msg_id, pick_id))
-                store.conn.commit()
+                store.update_pick_telegram_message_id(pick_id, msg_id)
 
 
 def cmd_settle(store: BettingStore, publish: bool = False) -> None:

@@ -1,4 +1,4 @@
-"""Zero-dependency SQLite/Postgres repository store for serverless & local runs."""
+"""Dual-backend repository store: Neon PostgreSQL (psycopg) & zero-dep local SQLite."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_SQL = """
+SQLITE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS leagues (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT UNIQUE NOT NULL,
@@ -133,6 +133,136 @@ CREATE TABLE IF NOT EXISTS api_budget_log (
 );
 """
 
+POSTGRES_SCHEMA_STATEMENTS = [
+    """
+    CREATE TABLE IF NOT EXISTS leagues (
+        id SERIAL PRIMARY KEY,
+        code TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        country TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        has_real_xg INTEGER NOT NULL DEFAULT 0
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS teams (
+        id SERIAL PRIMARY KEY,
+        canonical_name TEXT UNIQUE NOT NULL,
+        league_code TEXT NOT NULL,
+        elo_rating DOUBLE PRECISION NOT NULL DEFAULT 1500.0
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS matches (
+        id SERIAL PRIMARY KEY,
+        league_code TEXT NOT NULL,
+        season TEXT NOT NULL,
+        match_date TEXT NOT NULL,
+        home_team TEXT NOT NULL,
+        away_team TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'SCHEDULED',
+        home_goals INTEGER,
+        away_goals INTEGER,
+        home_xg DOUBLE PRECISION,
+        away_xg DOUBLE PRECISION,
+        is_proxy_xg INTEGER NOT NULL DEFAULT 0,
+        home_shots INTEGER,
+        away_shots INTEGER,
+        home_shots_on_target INTEGER,
+        away_shots_on_target INTEGER,
+        home_corners INTEGER,
+        away_corners INTEGER,
+        home_yellow INTEGER,
+        away_yellow INTEGER,
+        odds_home DOUBLE PRECISION,
+        odds_draw DOUBLE PRECISION,
+        odds_away DOUBLE PRECISION,
+        odds_over25 DOUBLE PRECISION,
+        odds_under25 DOUBLE PRECISION,
+        sharp_home DOUBLE PRECISION,
+        sharp_draw DOUBLE PRECISION,
+        sharp_away DOUBLE PRECISION,
+        external_fixture_id TEXT,
+        UNIQUE(league_code, season, match_date, home_team, away_team)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS odds_snapshots (
+        id SERIAL PRIMARY KEY,
+        match_id INTEGER NOT NULL REFERENCES matches(id),
+        captured_at TEXT NOT NULL,
+        bookmaker TEXT NOT NULL,
+        market TEXT NOT NULL,
+        selection TEXT NOT NULL,
+        odds DOUBLE PRECISION NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS predictions (
+        id SERIAL PRIMARY KEY,
+        match_id INTEGER NOT NULL REFERENCES matches(id),
+        created_at TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        prob_home DOUBLE PRECISION NOT NULL,
+        prob_draw DOUBLE PRECISION NOT NULL,
+        prob_away DOUBLE PRECISION NOT NULL,
+        prob_over25 DOUBLE PRECISION NOT NULL,
+        prob_btts DOUBLE PRECISION NOT NULL,
+        expected_home_goals DOUBLE PRECISION NOT NULL,
+        expected_away_goals DOUBLE PRECISION NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS picks (
+        id SERIAL PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        pick_type TEXT NOT NULL,
+        total_odds DOUBLE PRECISION NOT NULL,
+        min_acceptable_odds DOUBLE PRECISION NOT NULL,
+        model_prob DOUBLE PRECISION NOT NULL,
+        expected_value DOUBLE PRECISION NOT NULL,
+        stake_units DOUBLE PRECISION NOT NULL,
+        risk_flag TEXT NOT NULL DEFAULT 'OK',
+        rationale TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        pnl_units DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        clv_pct DOUBLE PRECISION,
+        telegram_message_id INTEGER
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS pick_legs (
+        id SERIAL PRIMARY KEY,
+        pick_id INTEGER NOT NULL REFERENCES picks(id),
+        match_id INTEGER NOT NULL REFERENCES matches(id),
+        market TEXT NOT NULL,
+        selection TEXT NOT NULL,
+        odds DOUBLE PRECISION NOT NULL,
+        model_prob DOUBLE PRECISION NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING'
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        telegram_user_id BIGINT UNIQUE NOT NULL,
+        username TEXT,
+        tier TEXT NOT NULL DEFAULT 'FREE',
+        bankroll_eur DOUBLE PRECISION NOT NULL DEFAULT 100.0,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS api_budget_log (
+        id SERIAL PRIMARY KEY,
+        provider TEXT NOT NULL,
+        called_at TEXT NOT NULL,
+        credits_used INTEGER NOT NULL DEFAULT 1,
+        endpoint TEXT NOT NULL DEFAULT ''
+    )
+    """,
+]
+
 
 @dataclass
 class MatchRecord:
@@ -168,26 +298,52 @@ class MatchRecord:
 
 
 class BettingStore:
-    """Lightweight persistent store backed by SQLite (or Neon PostgreSQL via SQLAlchemy)."""
+    """Persistent store supporting Neon PostgreSQL (psycopg) and local SQLite."""
 
     def __init__(self, db_path: str | Path = "data/betting_agent.db") -> None:
-        if str(db_path).startswith("sqlite:///"):
-            db_path = str(db_path).replace("sqlite:///", "", 1)
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.db_path))
-        self.conn.row_factory = sqlite3.Row
+        raw = str(db_path).strip()
+        if raw.startswith(("postgresql://", "postgres://")):
+            import psycopg  # type: ignore
+            from psycopg.rows import dict_row  # type: ignore
+
+            self.backend = "postgres"
+            self.db_path = f"postgresql://***@{raw.split('@')[-1]}"
+            self.conn: Any = psycopg.connect(raw, row_factory=dict_row)
+        else:
+            if raw.startswith("sqlite:///"):
+                raw = raw.replace("sqlite:///", "", 1)
+            self.backend = "sqlite"
+            p = Path(raw)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            self.db_path = str(p)
+            self.conn = sqlite3.connect(self.db_path)
+            self.conn.row_factory = sqlite3.Row
+
         self.init_schema()
 
+    def _exec(self, sql: str, params: tuple[Any, ...] | list[Any] = ()) -> Any:
+        if self.backend == "postgres":
+            pg_sql = sql.replace("?", "%s")
+            cur = self.conn.cursor()
+            cur.execute(pg_sql, params)
+            return cur
+        return self.conn.execute(sql, params)
+
     def init_schema(self) -> None:
-        self.conn.executescript(SCHEMA_SQL)
-        self.conn.commit()
+        if self.backend == "postgres":
+            with self.conn.cursor() as cur:
+                for stmt in POSTGRES_SCHEMA_STATEMENTS:
+                    cur.execute(stmt)
+            self.conn.commit()
+        else:
+            self.conn.executescript(SQLITE_SCHEMA_SQL)
+            self.conn.commit()
 
     def close(self) -> None:
         self.conn.close()
 
-    def upsert_match(self, m: MatchRecord) -> int:
-        cur = self.conn.execute(
+    def _upsert_match_no_commit(self, m: MatchRecord) -> int:
+        cur = self._exec(
             """
             INSERT INTO matches (
                 league_code, season, match_date, home_team, away_team, status,
@@ -228,15 +384,35 @@ class BettingStore:
             ),
         )
         row = cur.fetchone()
+        return int(row["id"])
+
+    def upsert_match(self, m: MatchRecord) -> int:
+        match_id = self._upsert_match_no_commit(m)
         self.conn.commit()
-        return int(row[0])
+        return match_id
 
     def bulk_upsert_matches(self, matches: list[MatchRecord]) -> int:
         count = 0
         for m in matches:
-            self.upsert_match(m)
+            self._upsert_match_no_commit(m)
             count += 1
+        self.conn.commit()
         return count
+
+    def update_match_proxy_xg(self, match_id: int, home_xg: float, away_xg: float, commit: bool = False) -> None:
+        self._exec(
+            "UPDATE matches SET home_xg = ?, away_xg = ?, is_proxy_xg = 1 WHERE id = ?",
+            (home_xg, away_xg, match_id),
+        )
+        if commit:
+            self.conn.commit()
+
+    def update_pick_telegram_message_id(self, pick_id: int, message_id: int) -> None:
+        self._exec(
+            "UPDATE picks SET telegram_message_id = ? WHERE id = ?",
+            (message_id, pick_id),
+        )
+        self.conn.commit()
 
     def get_matches(
         self,
@@ -253,22 +429,22 @@ class BettingStore:
             query += " AND status = ?"
             params.append(status)
         query += f" ORDER BY match_date {'ASC' if order_asc else 'DESC'}, id ASC"
-        rows = self.conn.execute(query, params).fetchall()
+        rows = self._exec(query, params).fetchall()
         return [dict(r) for r in rows]
 
     def log_api_call(self, provider: str, credits_used: int = 1, endpoint: str = "") -> None:
-        self.conn.execute(
+        self._exec(
             "INSERT INTO api_budget_log (provider, called_at, credits_used, endpoint) VALUES (?, ?, ?, ?)",
             (provider, datetime.now(timezone.utc).isoformat(), credits_used, endpoint),
         )
         self.conn.commit()
 
     def get_api_credits_used(self, provider: str, since_iso: str) -> int:
-        row = self.conn.execute(
-            "SELECT COALESCE(SUM(credits_used), 0) FROM api_budget_log WHERE provider = ? AND called_at >= ?",
+        row = self._exec(
+            "SELECT COALESCE(SUM(credits_used), 0) AS total FROM api_budget_log WHERE provider = ? AND called_at >= ?",
             (provider, since_iso),
         ).fetchone()
-        return int(row[0]) if row else 0
+        return int(row["total"]) if row else 0
 
     def save_pick(
         self,
@@ -282,7 +458,7 @@ class BettingStore:
         rationale: str,
         legs: list[dict[str, Any]],
     ) -> int:
-        cur = self.conn.execute(
+        cur = self._exec(
             """
             INSERT INTO picks (
                 created_at, pick_type, total_odds, min_acceptable_odds,
@@ -302,9 +478,9 @@ class BettingStore:
                 rationale,
             ),
         )
-        pick_id = int(cur.fetchone()[0])
+        pick_id = int(cur.fetchone()["id"])
         for leg in legs:
-            self.conn.execute(
+            self._exec(
                 """
                 INSERT INTO pick_legs (pick_id, match_id, market, selection, odds, model_prob)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -323,14 +499,14 @@ class BettingStore:
 
     def settle_pending_picks(self) -> dict[str, int]:
         """Settle PENDING picks whose underlying matches have FINISHED."""
-        pending = self.conn.execute(
+        pending = self._exec(
             "SELECT * FROM picks WHERE status = 'PENDING'"
         ).fetchall()
         settled_won = 0
         settled_lost = 0
 
         for pick in pending:
-            legs = self.conn.execute(
+            legs = self._exec(
                 """
                 SELECT pl.*, m.status AS match_status, m.home_goals, m.away_goals
                 FROM pick_legs pl
@@ -351,7 +527,7 @@ class BettingStore:
                     leg["away_goals"],
                 )
                 leg_status = "WON" if won else "LOST"
-                self.conn.execute(
+                self._exec(
                     "UPDATE pick_legs SET status = ? WHERE id = ?",
                     (leg_status, leg["id"]),
                 )
@@ -367,7 +543,7 @@ class BettingStore:
                 status = "LOST"
                 settled_lost += 1
 
-            self.conn.execute(
+            self._exec(
                 "UPDATE picks SET status = ?, pnl_units = ? WHERE id = ?",
                 (status, pnl, pick["id"]),
             )
@@ -375,7 +551,7 @@ class BettingStore:
         return {"won": settled_won, "lost": settled_lost}
 
     def get_performance_summary(self) -> dict[str, Any]:
-        rows = self.conn.execute(
+        rows = self._exec(
             "SELECT * FROM picks ORDER BY created_at ASC"
         ).fetchall()
         picks = [dict(r) for r in rows]
