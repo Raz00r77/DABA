@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from betting_agent.agent.schemas import DeepAnalysisReport
-from betting_agent.strategy.portfolio import PortfolioPick
+from betting_agent.strategy.portfolio import BetCandidate, PortfolioPick
 
 
 def analyze_pick_with_agent(
@@ -104,3 +104,84 @@ def analyze_pick_with_agent(
         key_factors=factors[:3],
         rationale_it=rationale,
     )
+
+
+def _candidate_key(c: BetCandidate) -> str:
+    return f"{c.match_id}:{c.market}:{c.selection}"
+
+
+def _deterministic_leg_reason(c: BetCandidate, badge: str = "") -> str:
+    ev_pct = c.ev * 100.0
+    xg_tot = c.expected_home_goals + c.expected_away_goals
+    prefix = f"{badge} · " if badge else ""
+    if c.market == "TOTALS":
+        return (
+            f"{prefix}xG tot attesi {xg_tot:.2f} ({c.expected_home_goals:.1f}-{c.expected_away_goals:.1f}), "
+            f"prob {c.model_prob*100:.0f}% (EV {ev_pct:+.1f}%)"
+        )
+    return (
+        f"{prefix}xG {c.expected_home_goals:.1f}-{c.expected_away_goals:.1f}, "
+        f"prob {c.model_prob*100:.0f}% vs quota {c.odds:.2f} (EV {ev_pct:+.1f}%)"
+    )
+
+
+def generate_batch_leg_reasons(
+    candidates: list[BetCandidate],
+    radar_data: dict[str, Any] | None = None,
+    gemini_api_key: str = "",
+    model_name: str = "gemini-2.5-flash",
+    max_batch: int = 18,
+) -> dict[str, str]:
+    """Generate concise per-leg Italian reasons in at most 1 single batch Gemini call + deterministic fallback."""
+    if not candidates:
+        return {}
+
+    badges: dict[str, str] = (radar_data or {}).get("match_badges", {})
+    top = sorted(candidates, key=lambda x: (x.ev + 0.25 * x.model_prob), reverse=True)[:max_batch]
+    reasons: dict[str, str] = {}
+
+    if gemini_api_key and top:
+        try:
+            from google import genai  # type: ignore
+
+            client = genai.Client(api_key=gemini_api_key)
+            items = [
+                {
+                    "key": _candidate_key(c),
+                    "match": f"{c.home_team}-{c.away_team}",
+                    "league": c.league_code,
+                    "pick": f"{c.market} {c.selection}",
+                    "odds": c.odds,
+                    "prob_pct": round(c.model_prob * 100, 1),
+                    "ev_pct": round(c.ev * 100, 1),
+                    "xg": f"{c.expected_home_goals:.2f}-{c.expected_away_goals:.2f}",
+                    "badge": badges.get(str(c.match_id), ""),
+                }
+                for c in top
+            ]
+            prompt = (
+                "Sei un analista quantitativo calcistico. Per ciascuna selezione qui sotto, "
+                "scrivi una micro-giustificazione sintetica e chiara in italiano (max 90 caratteri) "
+                "basata SOLO su xG, probabilita, EV e badge forniti.\n"
+                "Rispondi ESCLUSIVAMENTE con un oggetto JSON { \"key\": \"motivo sintetico\" }.\n\n"
+                f"DATI: {json.dumps(items, ensure_ascii=False)}"
+            )
+            resp = client.models.generate_content(model=model_name, contents=prompt)
+            raw_text = (resp.text or "").strip()
+            if raw_text.startswith("```"):
+                raw_text = raw_text.strip("`").replace("json\n", "", 1).strip()
+            parsed = json.loads(raw_text)
+            if isinstance(parsed, dict):
+                for k, v in parsed.items():
+                    if isinstance(v, str) and v.strip():
+                        reasons[str(k)] = v.strip()[:120]
+        except Exception:
+            pass
+
+    # Deterministic fallback for every candidate not covered by batch AI response
+    for c in candidates:
+        k = _candidate_key(c)
+        if k not in reasons:
+            reasons[k] = _deterministic_leg_reason(c, badge=badges.get(str(c.match_id), ""))
+
+    return reasons

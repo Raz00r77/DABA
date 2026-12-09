@@ -4,17 +4,17 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 
 ---
 
-## 1. Stato Attuale — `v1.0` (Baseline Operativa)
+## 1. Stato Attuale — `v1.3` (Multi-League, 1-Click UX & Value Radar)
 
 | Layer | Componente | Stato | Note Operative |
 | :--- | :--- | :--- | :--- |
-| **Database** | Neon PostgreSQL (`psycopg`) + fallback SQLite | ✅ Attivo | 9 tabelle (`matches`, `picks`, `pick_legs`, `odds_snapshots`, `api_budget_log`, `users`, ecc.) |
-| **Ingestion** | Football-Data + Understat + **Proxy-xG** | ✅ Attivo | Storico Serie A (`I1`) e Serie B (`I2`); xG sintetico Ridge su Serie B |
+| **Database** | Neon PostgreSQL (`psycopg` + HTTP SQL API) | ✅ Attivo | 9 tabelle + persistenza budget personale in `users` |
+| **Campionati & Coppe** | Serie A (`I1`), Serie B (`I2`), Premier (`E0`), Bundesliga (`D1`), `UCL`, `UEL` | ✅ Attivo | Coppe interrogabili solo Mar–Gio (`midweek_only`) con predittore cross-lega |
+| **Ingestion** | Football-Data + Understat + **Proxy-xG** | ✅ Attivo | Storico multi-lega + xG sintetico Ridge su Serie B |
 | **Live Feeds** | The Odds API + API-Football + Open-Meteo + RSS | ✅ Attivo | Budget guard integrato (`500/mese` Odds API, `100/die` API-Football) |
-| **Motore ML/Stat** | Dixon-Coles (time-decay + xG) + Elo + Shin Devig | ✅ Attivo | `half_life=180gg`, `xg_blend=0.65`, `dc_weight=0.78`, `elo_weight=0.22` |
-| **AI Agent** | Gemini 2.5 Flash (`deep_analyst.py`) | ✅ Attivo | Structured JSON output + guardrail `OK` / `REDUCE_STAKE` / `NO_BET` |
-| **Portfolio** | Kelly Frazionario (`0.25x`) + `weekly_builder.py` | ✅ Attivo | Singole `+EV`, `safe` (2.0u), `smart` (1.0u), `bomba` (0.4u) |
-| **Bot & Web** | Cloudflare Worker + GitHub Pages (`docs/`) | ✅ Attivo | **0 chiamate API** per query degli utenti nel gruppo Telegram |
+| **Motore ML/Stat** | Dixon-Coles (time-decay + xG) + Elo + Shin Devig + `tuner.py` | ✅ Attivo | Override per lega in `strategy.yaml` + `betting-agent tune` |
+| **Radar & AI Agent** | Value & Trap Radar + Gemini 2.5 Flash (1 batch call) | ✅ Attivo | Micro-giustificazioni (`reason`) + Sharp Value / Trap Alert / xG Luck |
+| **Bot & Dashboard** | Cloudflare Worker 1-click + GitHub Pages (`docs/`) | ✅ Attivo | `/schedina` estendibile fino a 10 leg, `/setbudget`, `/radar`; dashboard solo Trasparenza |
 
 ---
 
@@ -26,42 +26,44 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 - **Max Drawdown**: `< 15%` sul bankroll (base `100u`)
 - **Calibrazione 1X2**: riduzione progressiva di `Brier Score` e `Log-Loss` rispetto alle quote di apertura
 
-### 2.2 Matrice Parametri Attuali (`config/strategy.yaml`)
+### 2.2 Matrice Parametri per Campionato (`config/strategy.yaml`)
 
-| Parametro | Valore `v1.0` | Range di Tuning | Impatto Atteso |
-| :--- | :---: | :---: | :--- |
-| `dixon_coles_half_life_days` | `180.0` | `90 – 240` | Reattività ai cambi di forma vs stabilità stima |
-| `xg_blend_weight` | `0.65` | `0.50 – 0.80` | Riduzione rumore sui gol reali (cruciale in Serie B) |
-| `min_ev_single` | `0.035` (+3.5%) | `0.025 – 0.06` | Compromesso tra volume giocate e qualità dell'edge |
-| `kelly_fraction` | `0.25` | `0.15 – 0.33` | Controllo della volatilità e del drawdown |
-| `max_daily_exposure_pct` | `0.10` (10%) | `0.06 – 0.12` | Protezione capitale nelle giornate dense |
+| Lega | `half_life_days` | `xg_blend_weight` | `min_ev_single` | Note |
+| :--- | :---: | :---: | :---: | :--- |
+| `I1` (Serie A) | `180.0` | `0.65` | `0.035` | Buona copertura xG Understat |
+| `I2` (Serie B) | `150.0` | `0.55` | `0.040` | Usa Proxy-xG; soglia EV più conservativa |
+| `E0` (Premier League) | `180.0` | `0.70` | `0.035` | Alta efficienza quote; peso maggiore su xG |
+| `D1` (Bundesliga) | `150.0` | `0.65` | `0.035` | Ritmi alti e varianza gol elevata |
 
 ---
 
-## 3. Roadmap Evolutiva (Da `v1.1` a `v2.0`)
+## 3. Roadmap Evolutiva (`v1.1` → `v2.0`)
 
-### `v1.1` — Calibrazione Separata Serie A / Serie B & Auto-Tuning
-- [ ] **Split parametri per lega**: ottimizzare `half_life_days`, `xg_blend_weight` e `min_ev_single` separatamente per `I1` (Serie A) e `I2` (Serie B) tramite grid search Walk-Forward.
-- [ ] **Calibrazione Isotonica / Platt Scaling**: calibrare le probabilità grezze dell'ensemble prima del calcolo EV.
-- [ ] **Comando CLI `betting-agent tune`**: esegue backtest comparativo e stampa tabella metriche (Yield, CLV, Brier, MaxDD).
+### `v1.1` — Calibrazione Separata per Lega & Auto-Tuning
+- [x] **Override per lega** in `config/strategy.yaml` (`I1`, `I2`, `E0`, `D1`).
+- [x] **Comando CLI `betting-agent tune`**: grid search Walk-Forward su `half_life_days`, `xg_blend_weight`, `min_ev_single`.
+- [ ] **Calibrazione Isotonica / Platt Scaling**: calibrazione post-ensemble su campioni storici estesi.
 
 ### `v1.2` — Feature Contestuali Avanzate & CLV Tracking Reale
-- [ ] **Feature italiane**: giorni di riposo post-Coppe, distanza trasferta (Nord-Sud Serie B), motivazione classifica ultime 10 giornate.
-- [ ] **Modello LightGBM Contestuale**: attivare stacking `Dixon-Coles + LightGBM` su feature storiche.
-- [ ] **Auto-Snapshot Closing Line (`T-10m`)**: salvare la quota Pinnacle/EU di chiusura su Neon per calcolare automaticamente il `clv_pct` reale su ogni pick in `settlement.yml`.
-- [ ] **Lineup Check (`T-65m`)**: job mirato pre-match sui soli match con pick attivi per verificare le formazioni ufficiali via API-Football.
+- [ ] **Feature italiane/estere**: giorni di riposo post-Coppe, distanza trasferta, pressione classifica ultime 10 giornate.
+- [ ] **Modello LightGBM Contestuale**: stacking `Dixon-Coles + LightGBM` su feature storiche.
+- [ ] **Auto-Snapshot Closing Line (`T-10m`)**: calcolo automatico `clv_pct` post-chiusura in `settlement.yml`.
+- [ ] **Lineup Check (`T-65m`)**: verifica formazioni ufficiali via API-Football prima del calcio d'inizio.
 
-### `v1.3` — Evoluzione Bot Gruppo & UX Utente
-- [ ] **Filtri per campionato nel bot**: `/schedina 200 smart serieb` o `/schedina 200 safe seriea`.
-- [ ] **Bottoni Inline Interattivi**: pulsanti sotto la risposta del bot nel gruppo (`🔄 Rigenera`, `📊 Dettaglio xG`, `💶 Cambia Budget`).
-- [ ] **Profilo Bankroll Persistente**: salvare il budget personale di ogni utente nella tabella `users` su Neon (opzionale).
+### `v1.3` — UX Bot 1-Click, Micro-Giustificazioni & Value Radar
+- [x] **Micro-giustificazioni (`reason`)** in `weekly_pool.json` (1 sola chiamata batch Gemini + fallback Python).
+- [x] **Catena eventi estendibile** (`ranked_candidates` fino a 10 eventi, `/schedina 200 8`, bottone `➕ Aggiungi evento`).
+- [x] **Bottoni inline 1-click** (`Safe`, `Smart`, `Bomba`, budget rapidi) + **`/setbudget`** persistito su Neon `users`.
+- [x] **Value & Trap Radar (`/radar`)**: Sharp Money vs Soft Odds, Trap Alert sulle favorite senza xG e Indice xG Luck / Regressione.
+- [x] **Dashboard semplificata** a sola Trasparenza (`docs/index.html` con SVG Equity Curve) e bottone canale `"📊 Statistiche & Storico Live"`.
 
-### `v1.4` — Espansione Campionati Esteri
-- [ ] Abilitare gradualmente `E0` (Premier League), `SP1` (La Liga), `D1` (Bundesliga), `F1` (Ligue 1) in `config/leagues.yaml`.
-- [ ] Ottimizzare la rotazione chiamate su The Odds API per restare sotto i `500 crediti/mese` del piano gratuito.
+### `v1.4` — Espansione Campionati & Coppe Europee
+- [x] Attivazione **Premier League (`E0`)** e **Bundesliga (`D1`)** in `config/leagues.yaml`.
+- [x] Supporto **Champions League (`UCL`)** ed **Europa League (`UEL`)** con predittore cross-lega e fetch quote solo Mar–Gio (`midweek_only`).
+- [ ] Attivazione futura `SP1` (La Liga) e `F1` (Ligue 1).
 
 ### `v2.0` — Gestione Accessi Free / VIP
-- [ ] Attivazione tier `FREE` vs `VIP` nella tabella `users` e generazione automatica link di invito monouso per canale VIP.
+- [ ] Tier `FREE` vs `VIP` in `users` e link di invito monouso automatici per canale VIP.
 
 ---
 
@@ -70,3 +72,4 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | Data | Versione | Modifica Applicata | Esito / Note |
 | :--- | :--- | :--- | :--- |
 | 2026-12-09 | `v1.0` | Setup completo serverless (Neon + GitHub Actions + Cloudflare Worker + GitHub Pages + `weekly_pool.json`) | ✅ Online e verificato |
+| 2026-12-09 | `v1.1–v1.4` | Espansione `E0`/`D1`/`UCL`/`UEL`, `betting-agent tune`, batch `reason`, `/radar`, UX bot 1-click, `/setbudget` su Neon, dashboard SVG | ✅ Test suite OK & Worker aggiornato |

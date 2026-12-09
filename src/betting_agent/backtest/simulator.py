@@ -39,6 +39,8 @@ def run_walk_forward_backtest(
     kelly_fraction: float = 0.25,
     max_stake_pct: float = 0.03,
     initial_bankroll: float = 100.0,
+    half_life_days: float = 180.0,
+    xg_blend_weight: float = 0.65,
 ) -> BacktestResult:
     """Simulate chronological walk-forward prediction & +EV betting."""
     ordered = sorted(
@@ -70,7 +72,10 @@ def run_walk_forward_backtest(
             equity_curve=[initial_bankroll],
         )
 
-    predictor = MatchPredictor()
+    predictor = MatchPredictor(
+        half_life_days=half_life_days,
+        xg_blend_weight=xg_blend_weight,
+    )
     predictor.fit(ordered[:warmup_matches], as_of_date=ordered[warmup_matches]["match_date"])
 
     bankroll = initial_bankroll

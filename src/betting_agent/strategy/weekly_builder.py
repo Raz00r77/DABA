@@ -11,6 +11,34 @@ from betting_agent.models.devig import compute_ev, min_acceptable_odds
 from betting_agent.strategy.portfolio import BetCandidate
 
 
+def _leg_dict(
+    leg: BetCandidate,
+    reasons: dict[str, str],
+    badges: dict[str, str],
+) -> dict[str, Any]:
+    key = f"{leg.match_id}:{leg.market}:{leg.selection}"
+    badge = badges.get(str(leg.match_id), "")
+    reason = reasons.get(
+        key,
+        f"xG {leg.expected_home_goals:.1f}-{leg.expected_away_goals:.1f}, prob {leg.model_prob*100:.0f}% (EV {leg.ev*100:+.1f}%)",
+    )
+    return {
+        "match_id": leg.match_id,
+        "league": leg.league_code,
+        "match_date": leg.match_date,
+        "match": f"{leg.home_team} - {leg.away_team}",
+        "market": leg.market,
+        "selection": leg.selection,
+        "odds": leg.odds,
+        "min_odds": leg.min_odds,
+        "model_prob": leg.model_prob,
+        "ev": leg.ev,
+        "xg": f"{leg.expected_home_goals:.2f}-{leg.expected_away_goals:.2f}",
+        "badge": badge,
+        "reason": reason,
+    }
+
+
 def _build_slip_from_pool(
     pool: list[BetCandidate],
     slip_name: str,
@@ -19,13 +47,14 @@ def _build_slip_from_pool(
     min_ev: float,
     max_odds_total: float,
     stake_pct: float,
+    reasons: dict[str, str],
+    badges: dict[str, str],
 ) -> dict[str, Any] | None:
     """Select uncorrelated legs (max 1 per match) matching risk profile."""
     filtered = [
         c for c in pool
         if c.model_prob >= min_prob and c.ev >= min_ev
     ]
-    # Rank by EV + probability balance
     filtered.sort(key=lambda c: (c.ev + 0.25 * c.model_prob), reverse=True)
 
     chosen: list[BetCandidate] = []
@@ -61,31 +90,22 @@ def _build_slip_from_pool(
         "expected_value": tot_ev,
         "recommended_stake_pct": stake_pct,
         "recommended_stake_units": round(stake_pct * 100.0, 2),
-        "legs": [
-            {
-                "match_id": leg.match_id,
-                "league": leg.league_code,
-                "match_date": leg.match_date,
-                "match": f"{leg.home_team} - {leg.away_team}",
-                "market": leg.market,
-                "selection": leg.selection,
-                "odds": leg.odds,
-                "min_odds": leg.min_odds,
-                "model_prob": leg.model_prob,
-                "ev": leg.ev,
-                "xg": f"{leg.expected_home_goals:.2f}-{leg.expected_away_goals:.2f}",
-            }
-            for leg in chosen
-        ],
+        "legs": [_leg_dict(leg, reasons, badges) for leg in chosen],
     }
 
 
 def build_weekly_pool_payload(
     candidates: list[BetCandidate],
     matches_summary: list[dict[str, Any]] | None = None,
+    reasons: dict[str, str] | None = None,
+    radar: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build complete weekly JSON payload consumed by Telegram bot webhook at 0 API cost."""
-    # Best single value bets
+    reasons = reasons or {}
+    radar = radar or {}
+    badges: dict[str, str] = radar.get("match_badges", {})
+
+    # 1. Best single value bets
     singles_raw = sorted(
         [c for c in candidates if c.ev >= 0.03 and 1.45 <= c.odds <= 4.50],
         key=lambda c: c.ev,
@@ -98,23 +118,27 @@ def build_weekly_pool_payload(
             continue
         seen_matches.add(c.match_id)
         stake_pct = min(0.03, max(0.01, round(c.ev * 0.25, 4)))
-        singles.append(
-            {
-                "match_id": c.match_id,
-                "league": c.league_code,
-                "match_date": c.match_date,
-                "match": f"{c.home_team} - {c.away_team}",
-                "market": c.market,
-                "selection": c.selection,
-                "odds": c.odds,
-                "min_odds": c.min_odds,
-                "model_prob": c.model_prob,
-                "ev": c.ev,
-                "recommended_stake_pct": stake_pct,
-                "recommended_stake_units": round(stake_pct * 100.0, 2),
-            }
-        )
+        item = _leg_dict(c, reasons, badges)
+        item["recommended_stake_pct"] = stake_pct
+        item["recommended_stake_units"] = round(stake_pct * 100.0, 2)
+        singles.append(item)
         if len(singles) >= 5:
+            break
+
+    # 2. Ranked candidates (top 12 uncorrelated legs across distinct matches for extendable chain)
+    ranked_raw = sorted(
+        [c for c in candidates if c.model_prob >= 0.40 and c.ev >= -0.04],
+        key=lambda c: (c.ev + 0.25 * c.model_prob),
+        reverse=True,
+    )
+    ranked_candidates: list[dict[str, Any]] = []
+    seen_ranked_matches: set[int] = set()
+    for c in ranked_raw:
+        if c.match_id in seen_ranked_matches:
+            continue
+        seen_ranked_matches.add(c.match_id)
+        ranked_candidates.append(_leg_dict(c, reasons, badges))
+        if len(ranked_candidates) >= 12:
             break
 
     presets = {
@@ -125,7 +149,9 @@ def build_weekly_pool_payload(
             min_prob=0.58,
             min_ev=-0.01,
             max_odds_total=2.65,
-            stake_pct=0.02,  # 2.0u su 100u
+            stake_pct=0.02,
+            reasons=reasons,
+            badges=badges,
         ),
         "smart": _build_slip_from_pool(
             candidates,
@@ -134,7 +160,9 @@ def build_weekly_pool_payload(
             min_prob=0.50,
             min_ev=-0.02,
             max_odds_total=7.50,
-            stake_pct=0.01,  # 1.0u su 100u
+            stake_pct=0.01,
+            reasons=reasons,
+            badges=badges,
         ),
         "bomba": _build_slip_from_pool(
             candidates,
@@ -143,7 +171,9 @@ def build_weekly_pool_payload(
             min_prob=0.42,
             min_ev=-0.03,
             max_odds_total=22.0,
-            stake_pct=0.004,  # 0.4u su 100u
+            stake_pct=0.004,
+            reasons=reasons,
+            badges=badges,
         ),
     }
 
@@ -152,6 +182,13 @@ def build_weekly_pool_payload(
         "matches_count": len(matches_summary or []),
         "singles": singles,
         "presets": {k: v for k, v in presets.items() if v is not None},
+        "ranked_candidates": ranked_candidates,
+        "radar": {
+            "sharp_signals": radar.get("sharp_signals", []),
+            "trap_alerts": radar.get("trap_alerts", []),
+            "undervalued_teams": radar.get("undervalued_teams", []),
+            "overperforming_teams": radar.get("overperforming_teams", []),
+        },
         "matches": matches_summary or [],
     }
 

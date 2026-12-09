@@ -44,3 +44,21 @@ agent:
   model_name: "gemini-2.5-flash"
   max_candidates_per_run: 8          # Risparmia quota free tier analizzando solo i migliori +EV
   allow_stake_reduction_on_risk: true
+
+league_overrides:
+  I1:
+    half_life_days: 180.0
+    xg_blend_weight: 0.65
+    min_ev_single: 0.035
+  I2:
+    half_life_days: 150.0
+    xg_blend_weight: 0.55
+    min_ev_single: 0.040
+  E0:
+    half_life_days: 180.0
+    xg_blend_weight: 0.70
+    min_ev_single: 0.035
+  D1:
+    half_life_days: 150.0
+    xg_blend_weight: 0.65
+    min_ev_single: 0.035

@@ -21,6 +21,9 @@ class LeagueConfig:
     name: str
     country: str
     enabled: bool = False
+    is_cup: bool = False
+    midweek_only: bool = False
+    league_strength: float = 0.0
     football_data_code: str = ""
     understat_slug: str | None = None
     odds_api_key: str = ""
@@ -94,6 +97,7 @@ class StrategyConfig:
     raddoppio: AccumulatorConfig = field(default_factory=AccumulatorConfig)
     schedina_smart: SchedinaConfig = field(default_factory=SchedinaConfig)
     agent: AgentConfig = field(default_factory=AgentConfig)
+    league_overrides: dict[str, dict[str, float]] = field(default_factory=dict)
 
 
 @dataclass
@@ -151,6 +155,9 @@ def _fallback_yaml_load(text: str) -> dict[str, Any]:
         if stripped.startswith("- "):
             item_str = stripped[2:].strip()
             if isinstance(parent, dict):
+                if not parent and len(stack) > 1:
+                    stack.pop()
+                    parent = stack[-1][1]
                 # Find last key if parent was supposed to hold a list
                 last_key = next(reversed(parent))
                 if not isinstance(parent[last_key], list):
@@ -163,7 +170,7 @@ def _fallback_yaml_load(text: str) -> dict[str, Any]:
                 k, v = item_str.split(":", 1)
                 obj: dict[str, Any] = {k.strip(): _parse_scalar(v)}
                 target_list.append(obj)
-                stack.append((indent + 2, obj))
+                stack.append((indent + 1, obj))
             else:
                 target_list.append(_parse_scalar(item_str))
         elif ":" in stripped:
@@ -247,6 +254,7 @@ def get_strategy_config() -> StrategyConfig:
         raddoppio=AccumulatorConfig(**raw.get("raddoppio", {})),
         schedina_smart=SchedinaConfig(**raw.get("schedina_smart", {})),
         agent=AgentConfig(**raw.get("agent", {})),
+        league_overrides=raw.get("league_overrides", {}),
     )
 
 

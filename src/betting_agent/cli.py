@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
-from betting_agent.agent.deep_analyst import analyze_pick_with_agent
+from betting_agent.agent.deep_analyst import analyze_pick_with_agent, generate_batch_leg_reasons
 from betting_agent.backtest.simulator import run_walk_forward_backtest
+from betting_agent.backtest.tuner import tune_league_parameters
 from betting_agent.config import get_env_settings, get_leagues_config, get_strategy_config
 from betting_agent.dashboard_gen.build import build_static_dashboard
 from betting_agent.db.store import BettingStore, MatchRecord
@@ -18,6 +20,7 @@ from betting_agent.ingestion.rss_news import fetch_team_news_snippets
 from betting_agent.ingestion.understat import fetch_understat_season_xg
 from betting_agent.ingestion.weather import fetch_stadium_weather
 from betting_agent.models.predictor import MatchPredictor
+from betting_agent.models.radar import compute_value_and_trap_radar
 from betting_agent.strategy.portfolio import BetCandidate, build_portfolio, extract_candidates
 from betting_agent.strategy.weekly_builder import build_weekly_pool_payload, save_weekly_pool
 from betting_agent.telegram_pub.client import TelegramPublisher
@@ -33,6 +36,8 @@ def cmd_ingest_history(store: BettingStore) -> None:
     leagues = get_leagues_config(only_enabled=True)
     total_matches = 0
     for lg in leagues:
+        if not lg.seasons_to_fetch or not lg.football_data_code:
+            continue
         for season in lg.seasons_to_fetch:
             try:
                 records = fetch_football_data_season(lg.football_data_code, season)
@@ -90,15 +95,32 @@ def cmd_backtest(store: BettingStore, league_code: str = "ALL") -> None:
     print(f"Max Drawdown      : {res.max_drawdown_pct:.2f}% | Final Bankroll: {res.final_bankroll_units:.2f}u")
 
 
+def cmd_tune(store: BettingStore, league_code: str = "ALL") -> None:
+    matches = store.get_matches(status="FINISHED")
+    ranked = tune_league_parameters(matches, league_code=league_code)
+    print(f"=== Walk-Forward Parameter Tuning ({league_code}) ===")
+    for idx, r in enumerate(ranked[:5], start=1):
+        bt = r.backtest
+        print(
+            f"#{idx} score={r.score:.3f} | hl={r.half_life_days:.0f}d xg_w={r.xg_blend_weight:.2f} "
+            f"min_ev={r.min_ev_single:.3f} -> bets={bt.total_bets} yield={bt.yield_pct:+.2f}% "
+            f"clv={bt.avg_clv_pct:+.2f}% logloss={bt.log_loss_1x2:.4f} dd={bt.max_drawdown_pct:.1f}%"
+        )
+
+
 def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
     env = get_env_settings()
     cfg = get_strategy_config()
     leagues = get_leagues_config(only_enabled=True)
 
-    # 1. Fetch live odds if API key is present
+    # 1. Fetch live odds if API key is present (midweek_only cups fetched only Tue-Thu UTC)
+    utc_weekday = datetime.now(timezone.utc).weekday()  # 0=Mon, 1=Tue, 2=Wed, 3=Thu
     if env.the_odds_api_key:
         odds_client = TheOddsApiClient(api_key=env.the_odds_api_key, store=store)
         for lg in leagues:
+            if lg.midweek_only and utc_weekday not in (1, 2, 3):
+                print(f"[SKIP ODDS] {lg.name} ({lg.code}) is midweek_only (weekday={utc_weekday})")
+                continue
             try:
                 quotes = odds_client.fetch_league_odds(lg.odds_api_key, lg.code)
                 for q in quotes:
@@ -130,15 +152,21 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
         print("No scheduled matches with odds found.")
         return
 
+    league_strengths = {lg.code: lg.league_strength for lg in get_leagues_config(only_enabled=False)}
     predictor = MatchPredictor(
         half_life_days=cfg.model.dixon_coles_half_life_days,
         xg_blend_weight=cfg.model.xg_blend_weight,
+        league_strengths=league_strengths,
     ).fit(finished)
 
     all_candidates: list[BetCandidate] = []
     matches_summary: list[dict] = []
     for m in scheduled:
-        pred = predictor.predict(m["home_team"], m["away_team"])
+        pred = predictor.predict(
+            m["home_team"],
+            m["away_team"],
+            match_league_code=str(m["league_code"]),
+        )
         all_candidates.extend(
             extract_candidates(m, pred, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
         )
@@ -156,8 +184,22 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
             }
         )
 
+    # Value & Trap Radar + 1 single batch call for micro-justifications
+    radar_data = compute_value_and_trap_radar(scheduled, all_candidates, finished)
+    leg_reasons = generate_batch_leg_reasons(
+        all_candidates,
+        radar_data=radar_data,
+        gemini_api_key=env.gemini_api_key,
+        model_name=cfg.agent.model_name,
+    )
+
     # Save pre-computed weekly pool for zero-API-cost Telegram group bot queries
-    weekly_payload = build_weekly_pool_payload(all_candidates, matches_summary=matches_summary)
+    weekly_payload = build_weekly_pool_payload(
+        all_candidates,
+        matches_summary=matches_summary,
+        reasons=leg_reasons,
+        radar=radar_data,
+    )
     pool_path = save_weekly_pool(weekly_payload, output_dir="docs")
     print(f"[WEEKLY POOL] Saved {len(matches_summary)} matches & {len(weekly_payload['presets'])} presets to {pool_path}")
 
@@ -236,7 +278,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("ingest-history", help="Download historical Serie A/B data & impute Proxy-xG")
 
     bt = sub.add_parser("backtest", help="Run chronological Walk-Forward backtest")
-    bt.add_argument("--league", default="ALL", help="League code (I1, I2, or ALL)")
+    bt.add_argument("--league", default="ALL", help="League code (I1, I2, E0, D1, or ALL)")
+
+    tn = sub.add_parser("tune", help="Run Walk-Forward grid search to tune league parameters")
+    tn.add_argument("--league", default="ALL", help="League code (I1, I2, E0, D1, or ALL)")
 
     an = sub.add_parser("run-analysis", help="Run quantitative + AI analysis on upcoming matches")
     an.add_argument("--publish", action="store_true", help="Publish picks to Telegram channel")
@@ -257,6 +302,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd_ingest_history(store)
         elif args.command == "backtest":
             cmd_backtest(store, league_code=args.league)
+        elif args.command == "tune":
+            cmd_tune(store, league_code=args.league)
         elif args.command == "run-analysis":
             cmd_run_analysis(store, publish=args.publish)
         elif args.command == "settle":

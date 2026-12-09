@@ -34,7 +34,7 @@ class TelegramPublisher:
                 "inline_keyboard": [
                     [
                         {
-                            "text": "📊 Dashboard & Calcolatore Stake",
+                            "text": "📊 Statistiche & Storico Live",
                             "url": dashboard_url,
                         }
                     ]
