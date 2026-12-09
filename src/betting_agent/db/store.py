@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -577,6 +577,30 @@ class BettingStore:
             "avg_clv_pct": round(avg_clv, 2),
             "picks": picks,
         }
+
+    def get_recent_settled_picks_with_legs(self, days: int = 7) -> list[dict[str, Any]]:
+        """Fetch settled picks from the last `days` days joined with leg match scores & xG."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        pick_rows = self._exec(
+            "SELECT * FROM picks WHERE status IN ('WON', 'LOST') AND created_at >= ? ORDER BY created_at DESC",
+            (cutoff,),
+        ).fetchall()
+        results: list[dict[str, Any]] = []
+        for p in pick_rows:
+            p_dict = dict(p)
+            leg_rows = self._exec(
+                """
+                SELECT pl.*, m.league_code, m.home_team, m.away_team,
+                       m.home_goals, m.away_goals, m.home_xg, m.away_xg
+                FROM pick_legs pl
+                JOIN matches m ON m.id = pl.match_id
+                WHERE pl.pick_id = ?
+                """,
+                (p_dict["id"],),
+            ).fetchall()
+            p_dict["legs"] = [dict(lr) for lr in leg_rows]
+            results.append(p_dict)
+        return results
 
 
 def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:

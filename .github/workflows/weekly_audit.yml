@@ -1,0 +1,48 @@
+name: Weekly Post-Mortem & Monthly Math Audit
+
+on:
+  schedule:
+    - cron: "30 8 * * 1"  # Ogni Lunedì alle 08:30 UTC (Post-Mortem Settimanale)
+    - cron: "0 7 1 * *"   # Il 1° del mese alle 07:00 UTC (Audit Matematico Mensile)
+  workflow_dispatch:
+
+jobs:
+  weekly-and-monthly-audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -e ".[postgres]"
+
+      - name: Run Weekly Post-Mortem (1 AI call)
+        if: github.event.schedule == '30 8 * * 1' || github.event_name == 'workflow_dispatch'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+        run: betting-agent post-mortem --days 7 --publish
+
+      - name: Run Monthly Mathematical Audit (0 AI calls)
+        if: github.event.schedule == '0 7 1 * *' || github.event_name == 'workflow_dispatch'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+        run: |
+          betting-agent monthly-audit --out docs --publish
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/data/monthly_audit.json
+          git diff --staged --quiet || git commit -m "chore: monthly math audit report"
+          git push

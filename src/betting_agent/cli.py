@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from betting_agent.agent.deep_analyst import analyze_pick_with_agent, generate_batch_leg_reasons
+from betting_agent.agent.deep_analyst import (
+    analyze_pick_with_agent,
+    generate_batch_leg_insights,
+    generate_weekly_post_mortem,
+)
 from betting_agent.backtest.simulator import run_walk_forward_backtest
 from betting_agent.backtest.tuner import tune_league_parameters
 from betting_agent.config import get_env_settings, get_leagues_config, get_strategy_config
@@ -24,7 +29,12 @@ from betting_agent.models.radar import compute_value_and_trap_radar
 from betting_agent.strategy.portfolio import BetCandidate, build_portfolio, extract_candidates
 from betting_agent.strategy.weekly_builder import build_weekly_pool_payload, save_weekly_pool
 from betting_agent.telegram_pub.client import TelegramPublisher
-from betting_agent.telegram_pub.formatter import format_pick_message, format_settlement_recap
+from betting_agent.telegram_pub.formatter import (
+    format_monthly_audit_message,
+    format_pick_message,
+    format_post_mortem_message,
+    format_settlement_recap,
+)
 
 
 def cmd_init_db(store: BettingStore) -> None:
@@ -184,14 +194,26 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
             }
         )
 
-    # Value & Trap Radar + 1 single batch call for micro-justifications
+    # Value & Trap Radar + 1 single batch call for micro-justifications & operational tags
     radar_data = compute_value_and_trap_radar(scheduled, all_candidates, finished)
-    leg_reasons = generate_batch_leg_reasons(
+    weather_by_match: dict[int, str] = {}
+    for m in scheduled:
+        try:
+            w = fetch_stadium_weather(str(m["home_team"]))
+            if w:
+                weather_by_match[int(m["id"])] = w.summary
+        except Exception:
+            continue
+
+    insights = generate_batch_leg_insights(
         all_candidates,
         radar_data=radar_data,
+        weather_by_match=weather_by_match,
         gemini_api_key=env.gemini_api_key,
         model_name=cfg.agent.model_name,
     )
+    leg_reasons = {k: v["reason"] for k, v in insights.items()}
+    tags_map = {k: v["tags"] for k, v in insights.items()}
 
     # Save pre-computed weekly pool for zero-API-cost Telegram group bot queries
     weekly_payload = build_weekly_pool_payload(
@@ -199,6 +221,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False) -> None:
         matches_summary=matches_summary,
         reasons=leg_reasons,
         radar=radar_data,
+        tags_map=tags_map,
     )
     pool_path = save_weekly_pool(weekly_payload, output_dir="docs")
     print(f"[WEEKLY POOL] Saved {len(matches_summary)} matches & {len(weekly_payload['presets'])} presets to {pool_path}")
@@ -270,6 +293,84 @@ def cmd_build_dashboard(store: BettingStore, output_dir: str = "docs") -> None:
     print(f"[DASHBOARD] Built static dashboard at {index_path}")
 
 
+def cmd_post_mortem(store: BettingStore, days: int = 7, publish: bool = False) -> None:
+    env = get_env_settings()
+    cfg = get_strategy_config()
+    settled = store.get_recent_settled_picks_with_legs(days=days)
+    summary = store.get_performance_summary()
+    text = generate_weekly_post_mortem(
+        settled_picks=settled,
+        summary=summary,
+        gemini_api_key=env.gemini_api_key,
+        model_name=cfg.agent.model_name,
+    )
+    print(f"[POST-MORTEM] {text}")
+    if publish and settled:
+        publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
+        publisher.send_message(
+            format_post_mortem_message(text, summary),
+            dashboard_url=env.dashboard_url,
+        )
+
+
+def cmd_monthly_audit(
+    store: BettingStore,
+    output_dir: str = "docs",
+    publish: bool = False,
+) -> dict:
+    """Zero-AI monthly mathematical audit comparing live Yield/CLV and Walk-Forward optimal params."""
+    summary = store.get_performance_summary()
+    matches = store.get_matches(status="FINISHED")
+    leagues = [lg for lg in get_leagues_config(only_enabled=True) if not lg.is_cup]
+
+    league_audit: dict[str, dict] = {}
+    for lg in leagues:
+        ranked = tune_league_parameters(
+            matches,
+            league_code=lg.code,
+            half_life_grid=(150.0, 180.0),
+            xg_weight_grid=(0.55, 0.65),
+            min_ev_grid=(0.035, 0.045),
+            warmup_matches=120,
+            retrain_every=30,
+        )
+        if not ranked or ranked[0].backtest.total_matches_evaluated == 0:
+            continue
+        best = ranked[0]
+        league_audit[lg.code] = {
+            "best_half_life_days": best.half_life_days,
+            "best_xg_blend_weight": best.xg_blend_weight,
+            "best_min_ev_single": best.min_ev_single,
+            "log_loss_1x2": best.backtest.log_loss_1x2,
+            "brier_score_1x2": best.backtest.brier_score_1x2,
+            "yield_pct": best.backtest.yield_pct,
+            "avg_clv_pct": best.backtest.avg_clv_pct,
+        }
+
+    report = {
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "live_settled_picks": summary["settled_picks"],
+        "live_yield_pct": summary["yield_pct"],
+        "live_avg_clv_pct": summary["avg_clv_pct"],
+        "live_win_rate_pct": summary["win_rate_pct"],
+        "leagues": league_audit,
+    }
+    data_dir = Path(output_dir) / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    out_file = data_dir / "monthly_audit.json"
+    out_file.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[MONTHLY AUDIT] Saved audit report to {out_file}")
+
+    if publish:
+        env = get_env_settings()
+        publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
+        publisher.send_message(
+            format_monthly_audit_message(report),
+            dashboard_url=env.dashboard_url,
+        )
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="betting-agent", description="Deep Analysis Betting Agent CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -292,6 +393,14 @@ def main(argv: list[str] | None = None) -> int:
     db_cmd = sub.add_parser("build-dashboard", help="Build static GitHub Pages dashboard")
     db_cmd.add_argument("--out", default="docs", help="Output directory (default: docs)")
 
+    pm = sub.add_parser("post-mortem", help="Generate weekly AI post-mortem on settled picks")
+    pm.add_argument("--days", type=int, default=7, help="Lookback days (default: 7)")
+    pm.add_argument("--publish", action="store_true", help="Publish post-mortem to Telegram channel")
+
+    ma = sub.add_parser("monthly-audit", help="Run zero-AI monthly math audit & Walk-Forward check")
+    ma.add_argument("--out", default="docs", help="Output directory (default: docs)")
+    ma.add_argument("--publish", action="store_true", help="Publish monthly audit summary to Telegram")
+
     args = parser.parse_args(argv)
     env = get_env_settings()
     store = BettingStore(env.database_url)
@@ -310,6 +419,10 @@ def main(argv: list[str] | None = None) -> int:
             cmd_settle(store, publish=args.publish)
         elif args.command == "build-dashboard":
             cmd_build_dashboard(store, output_dir=args.out)
+        elif args.command == "post-mortem":
+            cmd_post_mortem(store, days=args.days, publish=args.publish)
+        elif args.command == "monthly-audit":
+            cmd_monthly_audit(store, output_dir=args.out, publish=args.publish)
     finally:
         store.close()
     return 0

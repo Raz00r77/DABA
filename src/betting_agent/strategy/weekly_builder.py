@@ -11,13 +11,35 @@ from betting_agent.models.devig import compute_ev, min_acceptable_odds
 from betting_agent.strategy.portfolio import BetCandidate
 
 
+def _candidate_key(leg: BetCandidate) -> str:
+    return f"{leg.match_id}:{leg.market}:{leg.selection}"
+
+
+def _tag_score_adjustment(leg: BetCandidate, tags: list[str]) -> float:
+    adj = 0.0
+    if "TURNOVER_ALERT" in tags or "KEY_INJURY" in tags:
+        adj -= 0.08
+    if "WEATHER_UNDER" in tags:
+        if leg.market == "TOTALS" and "UNDER" in leg.selection:
+            adj += 0.03
+        elif leg.market == "TOTALS" and "OVER" in leg.selection:
+            adj -= 0.05
+    if "MOTIVATION_HIGH" in tags:
+        adj += 0.02
+    if "SHARP_CONFIRMED" in tags:
+        adj += 0.02
+    return adj
+
+
 def _leg_dict(
     leg: BetCandidate,
     reasons: dict[str, str],
     badges: dict[str, str],
+    tags_map: dict[str, list[str]],
 ) -> dict[str, Any]:
-    key = f"{leg.match_id}:{leg.market}:{leg.selection}"
+    key = _candidate_key(leg)
     badge = badges.get(str(leg.match_id), "")
+    tags = tags_map.get(key, [])
     reason = reasons.get(
         key,
         f"xG {leg.expected_home_goals:.1f}-{leg.expected_away_goals:.1f}, prob {leg.model_prob*100:.0f}% (EV {leg.ev*100:+.1f}%)",
@@ -35,6 +57,7 @@ def _leg_dict(
         "ev": leg.ev,
         "xg": f"{leg.expected_home_goals:.2f}-{leg.expected_away_goals:.2f}",
         "badge": badge,
+        "tags": tags,
         "reason": reason,
     }
 
@@ -49,13 +72,23 @@ def _build_slip_from_pool(
     stake_pct: float,
     reasons: dict[str, str],
     badges: dict[str, str],
+    tags_map: dict[str, list[str]],
+    exclude_risk_tags: bool = False,
 ) -> dict[str, Any] | None:
-    """Select uncorrelated legs (max 1 per match) matching risk profile."""
-    filtered = [
-        c for c in pool
-        if c.model_prob >= min_prob and c.ev >= min_ev
-    ]
-    filtered.sort(key=lambda c: (c.ev + 0.25 * c.model_prob), reverse=True)
+    """Select uncorrelated legs (max 1 per match) matching risk profile and operational tags."""
+    filtered: list[BetCandidate] = []
+    for c in pool:
+        if c.model_prob < min_prob or c.ev < min_ev:
+            continue
+        tags = tags_map.get(_candidate_key(c), [])
+        if exclude_risk_tags and ("TURNOVER_ALERT" in tags or "KEY_INJURY" in tags):
+            continue
+        filtered.append(c)
+
+    filtered.sort(
+        key=lambda c: c.ev + 0.25 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
+        reverse=True,
+    )
 
     chosen: list[BetCandidate] = []
     used_matches: set[int] = set()
@@ -90,7 +123,7 @@ def _build_slip_from_pool(
         "expected_value": tot_ev,
         "recommended_stake_pct": stake_pct,
         "recommended_stake_units": round(stake_pct * 100.0, 2),
-        "legs": [_leg_dict(leg, reasons, badges) for leg in chosen],
+        "legs": [_leg_dict(leg, reasons, badges, tags_map) for leg in chosen],
     }
 
 
@@ -99,16 +132,18 @@ def build_weekly_pool_payload(
     matches_summary: list[dict[str, Any]] | None = None,
     reasons: dict[str, str] | None = None,
     radar: dict[str, Any] | None = None,
+    tags_map: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Build complete weekly JSON payload consumed by Telegram bot webhook at 0 API cost."""
     reasons = reasons or {}
     radar = radar or {}
+    tags_map = tags_map or {}
     badges: dict[str, str] = radar.get("match_badges", {})
 
     # 1. Best single value bets
     singles_raw = sorted(
         [c for c in candidates if c.ev >= 0.03 and 1.45 <= c.odds <= 4.50],
-        key=lambda c: c.ev,
+        key=lambda c: c.ev + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
         reverse=True,
     )
     singles: list[dict[str, Any]] = []
@@ -118,7 +153,7 @@ def build_weekly_pool_payload(
             continue
         seen_matches.add(c.match_id)
         stake_pct = min(0.03, max(0.01, round(c.ev * 0.25, 4)))
-        item = _leg_dict(c, reasons, badges)
+        item = _leg_dict(c, reasons, badges, tags_map)
         item["recommended_stake_pct"] = stake_pct
         item["recommended_stake_units"] = round(stake_pct * 100.0, 2)
         singles.append(item)
@@ -128,7 +163,7 @@ def build_weekly_pool_payload(
     # 2. Ranked candidates (top 16 uncorrelated legs across distinct matches for extendable chain)
     ranked_raw = sorted(
         [c for c in candidates if c.model_prob >= 0.35 and c.ev >= -0.05],
-        key=lambda c: (c.ev + 0.25 * c.model_prob),
+        key=lambda c: c.ev + 0.25 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
         reverse=True,
     )
     ranked_candidates: list[dict[str, Any]] = []
@@ -137,7 +172,7 @@ def build_weekly_pool_payload(
         if c.match_id in seen_ranked_matches:
             continue
         seen_ranked_matches.add(c.match_id)
-        ranked_candidates.append(_leg_dict(c, reasons, badges))
+        ranked_candidates.append(_leg_dict(c, reasons, badges, tags_map))
         if len(ranked_candidates) >= 16:
             break
 
@@ -152,6 +187,8 @@ def build_weekly_pool_payload(
             stake_pct=0.02,
             reasons=reasons,
             badges=badges,
+            tags_map=tags_map,
+            exclude_risk_tags=True,
         ),
         "smart": _build_slip_from_pool(
             candidates,
@@ -163,6 +200,7 @@ def build_weekly_pool_payload(
             stake_pct=0.01,
             reasons=reasons,
             badges=badges,
+            tags_map=tags_map,
         ),
         "bomba": _build_slip_from_pool(
             candidates,
@@ -174,6 +212,7 @@ def build_weekly_pool_payload(
             stake_pct=0.004,
             reasons=reasons,
             badges=badges,
+            tags_map=tags_map,
         ),
         "superbomba": _build_slip_from_pool(
             candidates,
@@ -185,6 +224,7 @@ def build_weekly_pool_payload(
             stake_pct=0.002,
             reasons=reasons,
             badges=badges,
+            tags_map=tags_map,
         ),
         "jackpot": _build_slip_from_pool(
             candidates,
@@ -196,6 +236,7 @@ def build_weekly_pool_payload(
             stake_pct=0.001,
             reasons=reasons,
             badges=badges,
+            tags_map=tags_map,
         ),
     }
 

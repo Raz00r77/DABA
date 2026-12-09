@@ -106,6 +106,15 @@ def analyze_pick_with_agent(
     )
 
 
+ALLOWED_OPERATIONAL_TAGS = (
+    "TURNOVER_ALERT",
+    "WEATHER_UNDER",
+    "MOTIVATION_HIGH",
+    "KEY_INJURY",
+    "SHARP_CONFIRMED",
+)
+
+
 def _candidate_key(c: BetCandidate) -> str:
     return f"{c.match_id}:{c.market}:{c.selection}"
 
@@ -125,20 +134,35 @@ def _deterministic_leg_reason(c: BetCandidate, badge: str = "") -> str:
     )
 
 
-def generate_batch_leg_reasons(
+def _deterministic_tags(
+    c: BetCandidate,
+    badge: str = "",
+    weather_summary: str | None = None,
+) -> list[str]:
+    tags: list[str] = []
+    if "SHARP" in badge:
+        tags.append("SHARP_CONFIRMED")
+    if weather_summary and "METEO AVVERSO" in weather_summary:
+        tags.append("WEATHER_UNDER")
+    return tags
+
+
+def generate_batch_leg_insights(
     candidates: list[BetCandidate],
     radar_data: dict[str, Any] | None = None,
+    weather_by_match: dict[int, str] | None = None,
     gemini_api_key: str = "",
     model_name: str = "gemini-2.5-flash",
     max_batch: int = 18,
-) -> dict[str, str]:
-    """Generate concise per-leg Italian reasons in at most 1 single batch Gemini call + deterministic fallback."""
+) -> dict[str, dict[str, Any]]:
+    """Generate concise reasons AND structured operational tags in 1 single batch Gemini call + fallback."""
     if not candidates:
         return {}
 
     badges: dict[str, str] = (radar_data or {}).get("match_badges", {})
+    weather_by_match = weather_by_match or {}
     top = sorted(candidates, key=lambda x: (x.ev + 0.25 * x.model_prob), reverse=True)[:max_batch]
-    reasons: dict[str, str] = {}
+    insights: dict[str, dict[str, Any]] = {}
 
     if gemini_api_key and top:
         try:
@@ -156,14 +180,15 @@ def generate_batch_leg_reasons(
                     "ev_pct": round(c.ev * 100, 1),
                     "xg": f"{c.expected_home_goals:.2f}-{c.expected_away_goals:.2f}",
                     "badge": badges.get(str(c.match_id), ""),
+                    "weather": weather_by_match.get(c.match_id, ""),
                 }
                 for c in top
             ]
             prompt = (
                 "Sei un analista quantitativo calcistico. Per ciascuna selezione qui sotto, "
-                "scrivi una micro-giustificazione sintetica e chiara in italiano (max 90 caratteri) "
-                "basata SOLO su xG, probabilita, EV e badge forniti.\n"
-                "Rispondi ESCLUSIVAMENTE con un oggetto JSON { \"key\": \"motivo sintetico\" }.\n\n"
+                "produci una micro-giustificazione chiara in italiano (max 90 caratteri) e tag operativi.\n"
+                f"Tag ammessi (lista vuota se nessuno): {list(ALLOWED_OPERATIONAL_TAGS)}.\n"
+                'Rispondi ESCLUSIVAMENTE in JSON: { "key": { "reason": "...", "tags": ["..."] } }.\n\n'
                 f"DATI: {json.dumps(items, ensure_ascii=False)}"
             )
             resp = client.models.generate_content(model=model_name, contents=prompt)
@@ -173,15 +198,124 @@ def generate_batch_leg_reasons(
             parsed = json.loads(raw_text)
             if isinstance(parsed, dict):
                 for k, v in parsed.items():
-                    if isinstance(v, str) and v.strip():
-                        reasons[str(k)] = v.strip()[:120]
+                    if isinstance(v, dict) and isinstance(v.get("reason"), str) and v["reason"].strip():
+                        raw_tags = v.get("tags") or []
+                        valid_tags = [
+                            str(t) for t in raw_tags if str(t) in ALLOWED_OPERATIONAL_TAGS
+                        ]
+                        insights[str(k)] = {
+                            "reason": v["reason"].strip()[:120],
+                            "tags": valid_tags,
+                        }
         except Exception:
             pass
 
-    # Deterministic fallback for every candidate not covered by batch AI response
     for c in candidates:
         k = _candidate_key(c)
-        if k not in reasons:
-            reasons[k] = _deterministic_leg_reason(c, badge=badges.get(str(c.match_id), ""))
+        badge = badges.get(str(c.match_id), "")
+        w_sum = weather_by_match.get(c.match_id)
+        det_tags = _deterministic_tags(c, badge=badge, weather_summary=w_sum)
+        if k not in insights:
+            insights[k] = {
+                "reason": _deterministic_leg_reason(c, badge=badge),
+                "tags": det_tags,
+            }
+        else:
+            existing = set(insights[k]["tags"])
+            for t in det_tags:
+                if t not in existing:
+                    insights[k]["tags"].append(t)
 
-    return reasons
+    return insights
+
+
+def generate_batch_leg_reasons(
+    candidates: list[BetCandidate],
+    radar_data: dict[str, Any] | None = None,
+    gemini_api_key: str = "",
+    model_name: str = "gemini-2.5-flash",
+    max_batch: int = 18,
+) -> dict[str, str]:
+    """Backwards-compatible wrapper returning only the reason string per candidate key."""
+    insights = generate_batch_leg_insights(
+        candidates=candidates,
+        radar_data=radar_data,
+        gemini_api_key=gemini_api_key,
+        model_name=model_name,
+        max_batch=max_batch,
+    )
+    return {k: v["reason"] for k, v in insights.items()}
+
+
+def generate_weekly_post_mortem(
+    settled_picks: list[dict[str, Any]],
+    summary: dict[str, Any],
+    gemini_api_key: str = "",
+    model_name: str = "gemini-2.5-flash",
+) -> str:
+    """1 weekly Gemini Flash call explaining wins/losses (xG variance vs model issues) + fallback."""
+    if not settled_picks:
+        return "Nessun pick chiuso negli ultimi 7 giorni su cui eseguire il post-mortem."
+
+    if gemini_api_key:
+        try:
+            from google import genai  # type: ignore
+
+            client = genai.Client(api_key=gemini_api_key)
+            compact = [
+                {
+                    "type": p.get("pick_type"),
+                    "odds": p.get("total_odds"),
+                    "status": p.get("status"),
+                    "pnl": p.get("pnl_units"),
+                    "legs": [
+                        {
+                            "match": f"{l.get('home_team')}-{l.get('away_team')}",
+                            "pick": f"{l.get('market')} {l.get('selection')}",
+                            "score": f"{l.get('home_goals')}-{l.get('away_goals')}",
+                            "xg": f"{l.get('home_xg')}-{l.get('away_xg')}",
+                            "status": l.get("status"),
+                        }
+                        for l in p.get("legs", [])
+                    ],
+                }
+                for p in settled_picks[:12]
+            ]
+            prompt = (
+                "Sei l'analista quantitativo del canale Telegram. Scrivi un Post-Mortem settimanale "
+                "onesto e trasparente in italiano (max 650 caratteri) sui pick chiusi qui sotto.\n"
+                "Distingui chiaramente tra varianza xG (es. sconfitta nonostante xG favorevoli) ed errori di lettura.\n\n"
+                f"SUMMARY: {json.dumps({'wins': summary.get('wins'), 'losses': summary.get('losses'), 'yield_pct': summary.get('yield_pct'), 'pnl': summary.get('total_pnl_units')})}\n"
+                f"PICKS: {json.dumps(compact, ensure_ascii=False)}"
+            )
+            resp = client.models.generate_content(model=model_name, contents=prompt)
+            txt = (resp.text or "").strip()
+            if txt:
+                return txt[:750]
+        except Exception:
+            pass
+
+    wins = sum(1 for p in settled_picks if p.get("status") == "WON")
+    losses = sum(1 for p in settled_picks if p.get("status") == "LOST")
+    pnl = sum(float(p.get("pnl_units", 0.0)) for p in settled_picks)
+    variance_losses = 0
+    for p in settled_picks:
+        if p.get("status") != "LOST":
+            continue
+        for l in p.get("legs", []):
+            hxg = l.get("home_xg")
+            axg = l.get("away_xg")
+            if hxg is None or axg is None:
+                continue
+            sel = str(l.get("selection", ""))
+            if (sel == "HOME" and float(hxg) > float(axg) + 0.5) or (sel == "AWAY" and float(axg) > float(hxg) + 0.5):
+                variance_losses += 1
+                break
+
+    msg = (
+        f"Bilancio ultimi 7 giorni: {wins} vinte, {losses} perse ({pnl:+.2f}u nette, "
+        f"Yield globale {summary.get('yield_pct', 0.0):+.2f}%)."
+    )
+    if variance_losses > 0:
+        msg += f" Rilevate {variance_losses} sconfitte da pura varianza xG (squadra appoggiata superiore per occasioni create)."
+    return msg

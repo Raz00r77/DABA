@@ -115,3 +115,46 @@ def format_settlement_recap(summary: dict[str, Any], disclaimer: str = DEFAULT_D
         disclaimer,
     ]
     return "\n".join(lines)
+
+
+def format_post_mortem_message(
+    post_mortem_text: str,
+    summary: dict[str, Any],
+    disclaimer: str = DEFAULT_DISCLAIMER,
+) -> str:
+    lines = [
+        "🧠 <b>POST-MORTEM SETTIMANALE (Analisi AI &amp; Varianza xG)</b>",
+        "",
+        html.escape(post_mortem_text),
+        "",
+        f"📈 Yield Globale: <b>{summary.get('yield_pct', 0.0):+.2f}%</b> | "
+        f"Win Rate: <b>{summary.get('win_rate_pct', 0.0):.1f}%</b> | "
+        f"CLV Medio: <b>{summary.get('avg_clv_pct', 0.0):+.2f}%</b>",
+        "",
+        disclaimer,
+    ]
+    return "\n".join(lines)
+
+
+def format_monthly_audit_message(
+    audit_report: dict[str, Any],
+    disclaimer: str = DEFAULT_DISCLAIMER,
+) -> str:
+    lines = [
+        f"🔬 <b>AUDIT MATEMATICO MENSILE</b> ({html.escape(str(audit_report.get('generated_at', '')))})",
+        "",
+        f"📊 Live Yield: <b>{audit_report.get('live_yield_pct', 0.0):+.2f}%</b> | "
+        f"CLV Medio: <b>{audit_report.get('live_avg_clv_pct', 0.0):+.2f}%</b>",
+        "",
+        "⚙️ <b>Parametri Ottimali Walk-Forward per Lega:</b>",
+    ]
+    for lg_code, info in (audit_report.get("leagues") or {}).items():
+        lines.append(
+            f"• <code>{html.escape(lg_code)}</code>: "
+            f"half_life=<b>{info['best_half_life_days']:.0f}g</b>, "
+            f"xg_w=<b>{info['best_xg_blend_weight']:.2f}</b>, "
+            f"min_ev=<b>{info['best_min_ev_single']:.3f}</b> "
+            f"(LogLoss {info['log_loss_1x2']:.4f}, Yield sim. {info['yield_pct']:+.1f}%)"
+        )
+    lines.extend(["", disclaimer])
+    return "\n".join(lines)
