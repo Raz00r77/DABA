@@ -81,6 +81,13 @@ class DixonColesModel:
             return self
 
         ref_dt = _parse_date(as_of_date) if as_of_date else max(_parse_date(m["match_date"]) for m in finished)
+        # Keep recent 540 days (~1.5 seasons) when plenty of matches exist to keep scipy fit fast
+        recent_finished = [
+            m for m in finished
+            if (ref_dt - _parse_date(m["match_date"])).days <= 540
+        ]
+        if len(recent_finished) >= 200:
+            finished = recent_finished
         att_hl = max(1.0, self.attack_half_life_days or self.half_life_days)
         def_hl = max(1.0, self.defense_half_life_days or self.half_life_days)
         att_decay = math.log(2.0) / att_hl

@@ -336,7 +336,7 @@ class BettingStore:
 
             self.backend = "postgres"
             self.db_path = f"postgresql://***@{raw.split('@')[-1]}"
-            self.conn: Any = psycopg.connect(raw, row_factory=dict_row)
+            self.conn: Any = psycopg.connect(raw, row_factory=dict_row, autocommit=True)
         else:
             if raw.startswith("sqlite:///"):
                 raw = raw.replace("sqlite:///", "", 1)
