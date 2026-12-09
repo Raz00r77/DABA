@@ -1,6 +1,6 @@
 # Deep Analysis Betting Agent (`DABA` · 100% Serverless & Zero Cost)
 
-Ecosistema quantitativo e AI per l'analisi calcistica avanzata su **Serie A, Serie B, Premier League, Bundesliga, Champions League ed Europa League**, collegato a un canale e gruppo Telegram senza alcun server 24/7.
+Ecosistema quantitativo e AI per l'analisi calcistica avanzata su **Serie A, Serie B, Premier League, Bundesliga, La Liga, Ligue 1, Champions League ed Europa League**, collegato a un canale e gruppo Telegram senza alcun server 24/7.
 
 ## Architettura
 - **Motore Matematico**: `Dixon-Coles` (con decadimento temporale + blending `xG / Proxy-xG`), `Elo Dinamico`, `Devigging Shin` e `Criterio di Kelly Frazionario`.

@@ -6,9 +6,12 @@ model:
   dixon_coles_weight_in_ensemble: 0.60
   ml_weight_in_ensemble: 0.40
   devig_method: "shin"               # "shin" o "power"
+  min_team_matches: 6                # Scarta squadre sconosciute (cold-start)
+  market_shrinkage_weight: 0.20      # 80% Modello + 20% Fair Market Line
 
 value_filter:
   min_ev_single: 0.035               # +3.5% EV minimo per Singole Value
+  max_ev_single: 0.25                # +25% EV massimo credibile (anti-anomalia)
   min_ev_min_odds_buffer: 0.02       # +2.0% EV residuo per calcolare la Quota Minima Giocabile ADM
   min_odds_single: 1.45
   max_odds_single: 4.50
@@ -60,5 +63,13 @@ league_overrides:
     min_ev_single: 0.035
   D1:
     half_life_days: 150.0
+    xg_blend_weight: 0.65
+    min_ev_single: 0.035
+  SP1:
+    half_life_days: 180.0
+    xg_blend_weight: 0.70
+    min_ev_single: 0.035
+  F1:
+    half_life_days: 165.0
     xg_blend_weight: 0.65
     min_ev_single: 0.035

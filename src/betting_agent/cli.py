@@ -24,7 +24,7 @@ from betting_agent.ingestion.proxy_xg import ProxyXGModel
 from betting_agent.ingestion.rss_news import fetch_team_news_snippets
 from betting_agent.ingestion.understat import fetch_understat_season_xg
 from betting_agent.ingestion.weather import fetch_stadium_weather
-from betting_agent.models.predictor import MatchPredictor
+from betting_agent.models.predictor import MatchPredictor, apply_market_shrinkage
 from betting_agent.models.radar import compute_value_and_trap_radar
 from betting_agent.strategy.portfolio import BetCandidate, build_portfolio, extract_candidates
 from betting_agent.strategy.rag_context import build_rag_context, save_rag_context
@@ -185,12 +185,25 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         if m_id not in snapshotted_match_ids:
             total_odds_snapshots += store.ensure_match_odds_snapshot(m)
 
-        pred = predictor.predict(
+        if not predictor.has_sufficient_history(
+            str(m["home_team"]),
+            str(m["away_team"]),
+            min_matches=cfg.model.min_team_matches,
+        ):
+            print(f"[SKIP COLD-START] Insufficient history for {m['home_team']} vs {m['away_team']} ({m['league_code']})")
+            continue
+
+        raw_pred = predictor.predict(
             m["home_team"],
             m["away_team"],
             match_league_code=str(m["league_code"]),
         )
-        store.save_prediction(m_id, pred, model_version="v1.9")
+        pred = apply_market_shrinkage(
+            raw_pred,
+            m,
+            market_weight=cfg.model.market_shrinkage_weight,
+        )
+        store.save_prediction(m_id, pred, model_version="v1.9.1")
         total_predictions += 1
 
         all_candidates.extend(

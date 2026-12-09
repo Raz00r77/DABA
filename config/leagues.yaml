@@ -91,7 +91,7 @@ leagues:
   - code: "SP1"
     name: "La Liga"
     country: "Spain"
-    enabled: false
+    enabled: true
     is_cup: false
     midweek_only: false
     league_strength: 0.05
@@ -105,7 +105,7 @@ leagues:
   - code: "F1"
     name: "Ligue 1"
     country: "France"
-    enabled: false
+    enabled: true
     is_cup: false
     midweek_only: false
     league_strength: 0.00

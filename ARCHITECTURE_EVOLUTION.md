@@ -9,9 +9,9 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | Layer | Componente | Stato | Note Operative |
 | :--- | :--- | :--- | :--- |
 | **Database** | Neon PostgreSQL (`psycopg` + HTTP SQL API) | ✅ Attivo | 10 tabelle (`matches`, `odds_snapshots`, `predictions`, `picks` con `model_version`, `pick_legs`, `users`, `ask_usage`, ecc.) |
-| **Campionati & Coppe** | Serie A (`I1`), Serie B (`I2`), Premier (`E0`), Bundesliga (`D1`), `UCL`, `UEL` | ✅ Attivo | Stagione `2627` allineata; Coppe interrogabili Mar–Gio con predittore cross-lega |
+| **Campionati & Coppe** | Serie A (`I1`), Serie B (`I2`), Premier (`E0`), Bundesliga (`D1`), La Liga (`SP1`), Ligue 1 (`F1`), `UCL`, `UEL` | ✅ Attivo | Stagione `2627` allineata; Coppe filtrate su storico `>= 6` gare |
 | **Ingestion & Scores** | Football-Data + Understat + **Proxy-xG** + Odds API `/scores` | ✅ Attivo | Chiusura risultati automatica anche per `UCL`/`UEL` + snapshot quote per bookmaker |
-| **Motore ML/Stat** | Dixon-Coles + Elo + Shin Devig + `tuner.py` + CLV Reale | ✅ Attivo | `clv_pct` calcolato automaticamente alla chiusura rispetto a Pinnacle/mercato |
+| **Motore ML/Stat** | Dixon-Coles + Elo + Market Shrinkage `80/20` + Guardrail (`EV <= 25%`, `min_matches >= 6`) | ✅ Attivo | `clv_pct` calcolato alla chiusura rispetto a Pinnacle/mercato |
 | **Radar & AI Agent** | Value & Trap Radar + `gemini-3.5-flash-lite` | ✅ Attivo | Tag operativi batch, `/ask` RAG (cap 5/utente, 50/gruppo), Post-Mortem Lunedì, Audit Mensile |
 | **Bot, Canale & Sicurezza** | Cloudflare Worker (Safe Score `9/10`) + GitHub Pages | ✅ Attivo | Secret Token webhook, whitelist `ALLOWED_CHAT_IDS`, `escapeHtml()`, `publish-pinned`, `NO-BET ALERT` |
 
@@ -78,3 +78,4 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | 2026-12-09 | `v1.5–v1.6.1` | Tag AI in `weekly_builder`, Post-Mortem Lunedì, Audit Mensile, Radar canale, `NO-BET ALERT`, `publish-pinned`, Security Hardening (`9/10`) | ✅ Test suite OK & Worker protetto |
 | 2026-12-09 | `v1.7–v1.8` | `/ask` RAG su `rag_context.json` con `gemini-3.5-flash-lite`, cap giornalieri `ask_usage` su Neon (`5/50`), popolamento `odds_snapshots` & `predictions` | ✅ Test suite OK & Tabella Neon attiva |
 | 2026-12-09 | `v1.9` | Commercial Data Readiness: stagione `2627`, settlement `/scores` (Coppe), anti-duplicazione `picks`, CLV reale automatico, `model_version` & breakdown per lega/tipo | ✅ Test suite OK & Neon migrato |
+| 2026-12-09 | `v1.9.1` | Guardrail anti-cold-start (`min_team_matches >= 6`), Market Shrinkage `80/20`, cap `EV <= +25%`, cap quote per gamba (`2.10`/`2.60`/`3.50`) e attivazione `La Liga (SP1)` + `Ligue 1 (F1)` | ✅ Test suite OK & Push main |

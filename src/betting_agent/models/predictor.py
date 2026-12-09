@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from betting_agent.models.devig import devig
 from betting_agent.models.dixon_coles import DixonColesModel
 from betting_agent.models.elo import EloTracker
 
@@ -65,18 +66,37 @@ class MatchPredictor:
         self.elo = EloTracker()
         self.league_strengths: dict[str, float] = league_strengths or {}
         self.team_league: dict[str, str] = {}
+        self.team_match_counts: dict[str, int] = {}
 
     def fit(self, matches: list[dict[str, Any]], as_of_date: str | None = None) -> "MatchPredictor":
         self.dc.fit(matches, as_of_date=as_of_date)
         self.elo = EloTracker()
         self.elo.fit_matches(matches)
         self.team_league = {}
+        self.team_match_counts = {}
         for m in matches:
+            ht = str(m["home_team"])
+            at = str(m["away_team"])
+            if m.get("home_goals") is not None and m.get("away_goals") is not None:
+                self.team_match_counts[ht] = self.team_match_counts.get(ht, 0) + 1
+                self.team_match_counts[at] = self.team_match_counts.get(at, 0) + 1
             lg = str(m.get("league_code", ""))
             if lg and lg not in ("UCL", "UEL"):
-                self.team_league[m["home_team"]] = lg
-                self.team_league[m["away_team"]] = lg
+                self.team_league[ht] = lg
+                self.team_league[at] = lg
         return self
+
+    def has_sufficient_history(
+        self,
+        home_team: str,
+        away_team: str,
+        min_matches: int = 6,
+    ) -> bool:
+        """Guard against cold-start anomalies on teams from uncovered leagues (e.g. UEL/UCL qualifiers)."""
+        return (
+            self.team_match_counts.get(home_team, 0) >= min_matches
+            and self.team_match_counts.get(away_team, 0) >= min_matches
+        )
 
     def predict(
         self,
@@ -131,3 +151,53 @@ class MatchPredictor:
             prob_btts_yes=dc_pred.prob_btts_yes,
             prob_btts_no=dc_pred.prob_btts_no,
         )
+
+
+def apply_market_shrinkage(
+    pred: MatchPrediction,
+    match_row: dict[str, Any],
+    market_weight: float = 0.20,
+) -> MatchPrediction:
+    """Blend model probabilities toward Shin-devigged sharp/market line (80/20 shrinkage)."""
+    w = max(0.0, min(0.5, market_weight))
+    if w <= 0.0:
+        return pred
+
+    p_h, p_d, p_a = pred.prob_home, pred.prob_draw, pred.prob_away
+    oh = match_row.get("sharp_home") or match_row.get("odds_home")
+    od = match_row.get("sharp_draw") or match_row.get("odds_draw")
+    oa = match_row.get("sharp_away") or match_row.get("odds_away")
+    if oh and od and oa and float(oh) > 1.0 and float(od) > 1.0 and float(oa) > 1.0:
+        mkt = devig([float(oh), float(od), float(oa)], method="shin")
+        p_h = (1.0 - w) * p_h + w * mkt[0]
+        p_d = (1.0 - w) * p_d + w * mkt[1]
+        p_a = (1.0 - w) * p_a + w * mkt[2]
+        tot = p_h + p_d + p_a
+        p_h, p_d, p_a = p_h / tot, p_d / tot, p_a / tot
+
+    p_o25, p_u25 = pred.prob_over25, pred.prob_under25
+    o25 = match_row.get("odds_over25")
+    u25 = match_row.get("odds_under25")
+    if o25 and u25 and float(o25) > 1.0 and float(u25) > 1.0:
+        mkt_tot = devig([float(o25), float(u25)], method="shin")
+        p_o25 = (1.0 - w) * p_o25 + w * mkt_tot[0]
+        p_u25 = 1.0 - p_o25
+
+    return MatchPrediction(
+        home_team=pred.home_team,
+        away_team=pred.away_team,
+        expected_home_goals=pred.expected_home_goals,
+        expected_away_goals=pred.expected_away_goals,
+        prob_home=round(p_h, 5),
+        prob_draw=round(p_d, 5),
+        prob_away=round(p_a, 5),
+        prob_1x=round(p_h + p_d, 5),
+        prob_x2=round(p_d + p_a, 5),
+        prob_12=round(p_h + p_a, 5),
+        prob_over15=pred.prob_over15,
+        prob_over25=round(p_o25, 5),
+        prob_under25=round(p_u25, 5),
+        prob_under35=pred.prob_under35,
+        prob_btts_yes=pred.prob_btts_yes,
+        prob_btts_no=pred.prob_btts_no,
+    )

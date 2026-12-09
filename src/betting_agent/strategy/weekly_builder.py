@@ -74,11 +74,13 @@ def _build_slip_from_pool(
     badges: dict[str, str],
     tags_map: dict[str, list[str]],
     exclude_risk_tags: bool = False,
+    max_leg_odds: float = 3.50,
+    max_ev: float = 0.25,
 ) -> dict[str, Any] | None:
     """Select uncorrelated legs (max 1 per match) matching risk profile and operational tags."""
     filtered: list[BetCandidate] = []
     for c in pool:
-        if c.model_prob < min_prob or c.ev < min_ev:
+        if c.model_prob < min_prob or c.ev < min_ev or c.ev > max_ev or c.odds > max_leg_odds:
             continue
         tags = tags_map.get(_candidate_key(c), [])
         if exclude_risk_tags and ("TURNOVER_ALERT" in tags or "KEY_INJURY" in tags):
@@ -140,9 +142,9 @@ def build_weekly_pool_payload(
     tags_map = tags_map or {}
     badges: dict[str, str] = radar.get("match_badges", {})
 
-    # 1. Best single value bets
+    # 1. Best single value bets (bounded EV <= +25%)
     singles_raw = sorted(
-        [c for c in candidates if c.ev >= 0.03 and 1.45 <= c.odds <= 4.50],
+        [c for c in candidates if 0.03 <= c.ev <= 0.25 and 1.45 <= c.odds <= 4.50],
         key=lambda c: c.ev + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
         reverse=True,
     )
@@ -162,7 +164,7 @@ def build_weekly_pool_payload(
 
     # 2. Ranked candidates (top 16 uncorrelated legs across distinct matches for extendable chain)
     ranked_raw = sorted(
-        [c for c in candidates if c.model_prob >= 0.35 and c.ev >= -0.05],
+        [c for c in candidates if c.model_prob >= 0.35 and -0.05 <= c.ev <= 0.25 and c.odds <= 3.50],
         key=lambda c: c.ev + 0.25 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
         reverse=True,
     )
@@ -189,6 +191,7 @@ def build_weekly_pool_payload(
             badges=badges,
             tags_map=tags_map,
             exclude_risk_tags=True,
+            max_leg_odds=2.10,
         ),
         "smart": _build_slip_from_pool(
             candidates,
@@ -201,6 +204,7 @@ def build_weekly_pool_payload(
             reasons=reasons,
             badges=badges,
             tags_map=tags_map,
+            max_leg_odds=2.60,
         ),
         "bomba": _build_slip_from_pool(
             candidates,

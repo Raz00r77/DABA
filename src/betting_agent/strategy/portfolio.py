@@ -109,7 +109,7 @@ def build_portfolio(
     vf = cfg.value_filter
     single_pool = [
         c for c in all_candidates
-        if c.ev >= vf.min_ev_single
+        if vf.min_ev_single <= c.ev <= vf.max_ev_single
         and vf.min_odds_single <= c.odds <= vf.max_odds_single
         and c.model_prob >= vf.min_model_prob_single
     ]
@@ -147,9 +147,11 @@ def build_portfolio(
             )
         )
 
-    # Helper to pick best leg per distinct match
+    # Helper to pick best leg per distinct match (reject anomalous EV > max_ev_single)
     best_per_match: dict[int, BetCandidate] = {}
     for c in all_candidates:
+        if c.ev > vf.max_ev_single:
+            continue
         prev = best_per_match.get(c.match_id)
         if prev is None or c.ev > prev.ev:
             best_per_match[c.match_id] = c

@@ -39,11 +39,14 @@ class ModelStrategyConfig:
     dixon_coles_weight_in_ensemble: float = 0.60
     ml_weight_in_ensemble: float = 0.40
     devig_method: str = "shin"
+    min_team_matches: int = 6
+    market_shrinkage_weight: float = 0.20
 
 
 @dataclass
 class ValueFilterConfig:
     min_ev_single: float = 0.035
+    max_ev_single: float = 0.25
     min_ev_min_odds_buffer: float = 0.02
     min_odds_single: float = 1.45
     max_odds_single: float = 4.50

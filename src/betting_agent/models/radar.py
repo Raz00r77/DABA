@@ -81,9 +81,11 @@ def compute_value_and_trap_radar(
     trap_alerts: list[dict[str, Any]] = []
     match_badges: dict[int, str] = {}
 
-    # 1. Sharp Money vs Soft Odds (where Pinnacle fair prob confirms +EV)
+    # 1. Sharp Money vs Soft Odds (where Pinnacle fair prob confirms +EV, bounded <= +25% EV)
     seen_sharp_matches: set[int] = set()
     for c in sorted(candidates, key=lambda x: x.ev, reverse=True):
+        if c.ev > 0.25:
+            continue
         m = scheduled_by_id.get(c.match_id)
         if not m or c.match_id in seen_sharp_matches:
             continue
