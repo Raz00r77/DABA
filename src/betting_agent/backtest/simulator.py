@@ -28,6 +28,7 @@ class BacktestResult:
     avg_clv_pct: float
     max_drawdown_pct: float
     final_bankroll_units: float
+    log_loss_ou25: float = 0.0
     equity_curve: list[float] = field(default_factory=list)
 
 
@@ -108,6 +109,7 @@ def run_walk_forward_backtest(
 
     brier_sum = 0.0
     logloss_sum = 0.0
+    ou_logloss_sum = 0.0
     evaluated = 0
 
     for i in range(warmup_matches, len(ordered)):
@@ -138,6 +140,8 @@ def run_walk_forward_backtest(
         eps = 1e-6
         p_actual = max(eps, pred.prob_home if hg > ag else (pred.prob_draw if hg == ag else pred.prob_away))
         logloss_sum += -math.log(p_actual)
+        p_o25 = max(eps, min(1.0 - eps, pred.prob_over25))
+        ou_logloss_sum += -(math.log(p_o25) if (hg + ag) > 2 else math.log(1.0 - p_o25))
         evaluated += 1
 
         # Evaluate 1X2 value bets if odds exist
@@ -210,5 +214,6 @@ def run_walk_forward_backtest(
         avg_clv_pct=round(avg_clv, 2),
         max_drawdown_pct=round(max_dd_pct, 2),
         final_bankroll_units=round(bankroll, 2),
+        log_loss_ou25=round(ou_logloss_sum / max(1, evaluated), 4),
         equity_curve=equity_curve,
     )

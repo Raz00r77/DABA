@@ -64,3 +64,30 @@ def tune_league_parameters(
                 )
     results.sort(key=lambda r: r.score, reverse=True)
     return results
+
+
+def summarize_meta_allocation_shadow(store: Any, cfg: Any) -> dict[str, Any]:
+    """Produce shadow diagnostic adjustments per league/market without changing live stakes."""
+    from betting_agent.strategy.meta_allocator import MetaAllocator
+
+    ma = MetaAllocator.from_store(store, cfg=cfg)
+    leagues = sorted(ma.by_league_clv.keys())
+    markets = sorted(ma.by_market_clv.keys()) or ["1X2", "TOTALS", "DOUBLE_CHANCE", "DNB"]
+    adjustments: dict[str, dict[str, Any]] = {}
+    for lg in leagues:
+        adjustments[lg] = {}
+        for mkt in markets:
+            adj = ma.get_adjustment(lg, mkt, allow_shadow=True)
+            adjustments[lg][mkt] = {
+                "ev_delta": adj.ev_delta,
+                "stake_multiplier": adj.stake_multiplier,
+                "shrunk_clv_pct": adj.shrunk_clv_pct,
+                "sample_size": adj.sample_size,
+            }
+    return {
+        "enabled": bool(getattr(cfg, "enabled", False)),
+        "shadow_mode": bool(getattr(cfg, "shadow_mode", True)),
+        "total_settled": ma.total_settled,
+        "min_samples": int(getattr(cfg, "min_samples", 200)),
+        "adjustments": adjustments,
+    }

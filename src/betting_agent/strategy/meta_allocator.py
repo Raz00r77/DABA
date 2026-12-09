@@ -66,8 +66,15 @@ class MetaAllocator:
         mean_clv = sum(clvs) / n
         return (n * mean_clv) / (n + self.prior_n)
 
-    def get_adjustment(self, league_code: str, market: str) -> AllocationAdjustment:
-        if not self.cfg.enabled or self.total_settled < self.cfg.min_settled_picks:
+    def get_adjustment(
+        self,
+        league_code: str,
+        market: str,
+        allow_shadow: bool = False,
+    ) -> AllocationAdjustment:
+        min_req = self.cfg.min_samples if hasattr(self.cfg, "min_samples") else self.cfg.min_settled_picks
+        active = self.cfg.enabled or (allow_shadow and getattr(self.cfg, "shadow_mode", False))
+        if not active or (not allow_shadow and self.total_settled < max(min_req, self.cfg.min_settled_picks)):
             return AllocationAdjustment(
                 ev_delta=0.0,
                 stake_multiplier=1.0,

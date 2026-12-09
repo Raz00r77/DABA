@@ -53,38 +53,54 @@ agent:
   allow_stake_reduction_on_risk: true
 
 residual_ml:
-  enabled: false                     # Default OFF finche' il gate live/walk-forward non batte la baseline
+  enabled: false                     # Shadow Mode di default finche' Neon non raggiunge >= 200 campioni
+  shadow_mode: true
+  min_samples: 200
+  min_training_matches: 200
   max_shift: 0.04
-  min_training_matches: 150
 
 meta_allocation:
-  enabled: true
-  min_settled_picks: 30
+  enabled: false                     # Shadow Mode di default finche' Neon non raggiunge >= 200 pick chiuse
+  shadow_mode: true
+  min_samples: 200
+  min_settled_picks: 200
   neg_clv_ev_bump: 0.015
   pos_clv_stake_boost: 1.15
 
 league_overrides:
   I1:
     half_life_days: 180.0
+    attack_half_life_days: 150.0
+    defense_half_life_days: 240.0
     xg_blend_weight: 0.65
     min_ev_single: 0.035
   I2:
     half_life_days: 150.0
+    attack_half_life_days: 130.0
+    defense_half_life_days: 210.0
     xg_blend_weight: 0.55
     min_ev_single: 0.040
   E0:
     half_life_days: 180.0
+    attack_half_life_days: 150.0
+    defense_half_life_days: 240.0
     xg_blend_weight: 0.70
     min_ev_single: 0.035
   D1:
     half_life_days: 150.0
+    attack_half_life_days: 135.0
+    defense_half_life_days: 220.0
     xg_blend_weight: 0.65
     min_ev_single: 0.035
   SP1:
     half_life_days: 180.0
+    attack_half_life_days: 155.0
+    defense_half_life_days: 245.0
     xg_blend_weight: 0.70
     min_ev_single: 0.035
   F1:
     half_life_days: 165.0
+    attack_half_life_days: 145.0
+    defense_half_life_days: 230.0
     xg_blend_weight: 0.65
     min_ev_single: 0.035

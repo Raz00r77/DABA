@@ -70,13 +70,13 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 - [x] **Fase 4 (CLV Meta-Allocator)**: adattamento bayesiano di `min_ev` e `stake_multiplier` per `(lega, mercato)` attivo sopra `30` pick chiuse.
 
 #### Benchmark Walk-Forward Gate (`300` match sintetici, `warmup=100`, `retrain=25`)
-| Versione | Match Valutati | Bet | Log-Loss 1X2 | Brier Score | CLV Medio | Yield | Max Drawdown |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `v1.9.1` Baseline | 200 | 138 | `0.9545` | `0.1882` | `-5.06%` | `+14.99%` | `12.60%` |
-| `v2.0` Core (`residual_ml=false`) | 200 | 83 | **`0.9514`** | **`0.1875`** | **`-3.65%`** | **`+15.83%`** | **`9.15%`** |
-| `v2.0` + `Residual ML` | 200 | 79 | `0.9520` | `0.1876` | `-3.86%` | `+18.63%` | `8.40%` |
+| Versione | Match Valutati | Bet | Log-Loss 1X2 | Log-Loss O/U 2.5 | Brier Score | CLV Medio | Yield | Max Drawdown |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `v1.9.1` Baseline | 200 | 138 | `0.9545` | `0.6819` | `0.1882` | `-5.06%` | `+14.99%` | `12.60%` |
+| `v2.0.1` Core (`shadow_mode=true`) | 200 | 83 | **`0.9514`** | `0.6841` | **`0.1875`** | **`-3.65%`** | **`+15.83%`** | **`9.15%`** |
+| `v2.0.1` + `Residual ML` | 200 | 79 | `0.9520` | `0.6841` | `0.1876` | `-3.86%` | `+18.63%` | `8.40%` |
 
-*Decisione Gate*: `v2.0` Core migliora strettamente **Log-Loss**, **Brier**, **CLV**, **Yield** e riduce il **Max Drawdown** rispetto a `v1.9.1`. `residual_ml` resta implementato ma disattivato (`enabled: false`) in `config/strategy.yaml` finché non accumula storico live reale sufficiente a battere `v2.0` Core su Log-Loss e CLV.
+*Decisione Gate*: `v2.0.1` Core migliora strettamente **Log-Loss 1X2**, **Brier Score**, **CLV**, **Yield** e riduce il **Max Drawdown** rispetto a `v1.9.1`, mantenendo stabile il **Log-Loss O/U 2.5** (`0.6841` con `BinaryTemperatureCalibrator` regolarizzato in `[1.0, 1.80]`). Sia `residual_ml` che `meta_allocation` restano in **Shadow Mode** (`enabled: false`, `shadow_mode: true`, `min_samples: 200`) con log diagnostici `[SHADOW]` su `cli.py` e `tuner.py` senza alterare gli stake reali finché Neon non raggiunge `>= 200` campioni live.
 
 ### `v2.1` — Apertura al Pubblico & Tier Free / VIP (Prossimo Milestone)
 - [ ] Rotazione completa chiavi API/DB prima del lancio pubblico.
@@ -96,3 +96,4 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | 2026-12-09 | `v1.9` | Commercial Data Readiness: stagione `2627`, settlement `/scores` (Coppe), anti-duplicazione `picks`, CLV reale automatico, `model_version` & breakdown per lega/tipo | ✅ Test suite OK & Neon migrato |
 | 2026-12-09 | `v1.9.1` | Guardrail anti-cold-start (`min_team_matches >= 6`), Market Shrinkage `80/20`, cap `EV <= +25%`, cap quote per gamba (`2.10`/`2.60`/`3.50`) e attivazione `La Liga (SP1)` + `Ligue 1 (F1)` | ✅ Test suite OK & Push main |
 | 2026-12-09 | `v2.0` | **Quant Alpha Pack**: Asymmetric DC, OOF Temperature Scaling, Uncertainty Kelly, Proxy-xG v2, `DNB`/mercati derivati, `ResidualAlphaModel` (OFF gate), Odds Steam Filter, Injures Check, CLV Meta-Allocator | ✅ 42/42 test OK & Gate migliorato |
+| 2026-12-09 | `v2.0.1` | **Shadow Mode Alignment**: `residual_ml` e `meta_allocation` entrambi `enabled: false` + `shadow_mode: true` (`min_samples: 200`), `attack/defense_half_life_days` in `league_overrides`, `BinaryTemperatureCalibrator` O/U 2.5 regolarizzato, `fetch_lineups` budget-guarded, `summarize_meta_allocation_shadow` | ✅ 42/42 test OK & Push main |

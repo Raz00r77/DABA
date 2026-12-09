@@ -6,11 +6,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from betting_agent.backtest.simulator import run_walk_forward_backtest
+from betting_agent.backtest.tuner import summarize_meta_allocation_shadow
 from betting_agent.config import MetaAllocationConfig, get_strategy_config
 from betting_agent.db.store import BettingStore, MatchRecord
 from betting_agent.ingestion.proxy_xg import ProxyXGModel
 from betting_agent.models.dixon_coles import DixonColesModel
 from betting_agent.models.predictor import (
+    BinaryTemperatureCalibrator,
     MatchPredictor,
     TemperatureCalibrator,
     apply_market_shrinkage,
@@ -91,8 +93,13 @@ class TestQuantAlphaV20(unittest.TestCase):
         self.assertTrue(cfg.model.enable_temperature_calibration)
         self.assertEqual(cfg.model.uncertainty_penalty_z, 0.50)
         self.assertFalse(cfg.residual_ml.enabled)
-        self.assertTrue(cfg.meta_allocation.enabled)
-        self.assertEqual(cfg.meta_allocation.min_settled_picks, 30)
+        self.assertTrue(cfg.residual_ml.shadow_mode)
+        self.assertEqual(cfg.residual_ml.min_samples, 200)
+        self.assertFalse(cfg.meta_allocation.enabled)
+        self.assertTrue(cfg.meta_allocation.shadow_mode)
+        self.assertEqual(cfg.meta_allocation.min_samples, 200)
+        self.assertEqual(cfg.league_overrides["I2"]["attack_half_life_days"], 130.0)
+        self.assertEqual(cfg.league_overrides["I2"]["defense_half_life_days"], 210.0)
 
     def test_asymmetric_dixon_coles_and_season_regimes(self) -> None:
         matches = _make_synthetic_season(120, seed=7)
@@ -122,6 +129,14 @@ class TestQuantAlphaV20(unittest.TestCase):
         ch, cd, ca = cal.calibrate(0.72, 0.14, 0.14)
         self.assertLess(ch, 0.72)
         self.assertAlmostEqual(ch + cd + ca, 1.0, places=5)
+
+        ou_probs = [0.78] * 80
+        ou_outcomes = [1 if i % 2 == 0 else 0 for i in range(80)]
+        ou_cal = BinaryTemperatureCalibrator().fit(ou_probs, ou_outcomes)
+        self.assertGreater(ou_cal.temperature, 1.1)
+        p_o, p_u = ou_cal.calibrate(0.78)
+        self.assertLess(p_o, 0.78)
+        self.assertAlmostEqual(p_o + p_u, 1.0, places=5)
 
     def test_uncertainty_adjusted_kelly_reduces_stake(self) -> None:
         unc_low = compute_prediction_uncertainty((0.55, 0.25, 0.20), (0.54, 0.25, 0.21), min_team_games=12)
@@ -218,7 +233,7 @@ class TestQuantAlphaV20(unittest.TestCase):
             store.close()
 
     def test_meta_allocator_neutral_and_bayesian_adaptation(self) -> None:
-        cfg = MetaAllocationConfig(enabled=True, min_settled_picks=30, neg_clv_ev_bump=0.015, pos_clv_stake_boost=1.15)
+        cfg = MetaAllocationConfig(enabled=True, min_samples=30, min_settled_picks=30, neg_clv_ev_bump=0.015, pos_clv_stake_boost=1.15)
         small = MetaAllocator(records=[{"league_code": "I2", "market": "1X2", "clv_pct": -5.0}] * 10, cfg=cfg)
         adj_small = small.get_adjustment("I2", "1X2")
         self.assertEqual(adj_small.ev_delta, 0.0)
@@ -234,6 +249,15 @@ class TestQuantAlphaV20(unittest.TestCase):
         self.assertEqual(adj_bad.ev_delta, 0.015)
         self.assertEqual(adj_bad.stake_multiplier, 0.75)
         self.assertGreater(adj_good.stake_multiplier, 1.0)
+
+        shadow_cfg = MetaAllocationConfig(enabled=False, shadow_mode=True, min_samples=200, min_settled_picks=200)
+        class _DummyStore:
+            def get_settled_clv_records(self):
+                return records
+        diag = summarize_meta_allocation_shadow(_DummyStore(), shadow_cfg)
+        self.assertFalse(diag["enabled"])
+        self.assertTrue(diag["shadow_mode"])
+        self.assertEqual(diag["adjustments"]["I2"]["1X2"]["ev_delta"], 0.015)
 
     def test_walk_forward_v20_gate_benchmark(self) -> None:
         matches = _make_synthetic_season(260, seed=2026)
@@ -257,5 +281,6 @@ class TestQuantAlphaV20(unittest.TestCase):
         )
         self.assertGreater(v20.total_matches_evaluated, 100)
         self.assertTrue(math.isfinite(v20.log_loss_1x2))
+        self.assertTrue(math.isfinite(v20.log_loss_ou25))
         self.assertTrue(math.isfinite(v20.brier_score_1x2))
         self.assertLessEqual(v20.log_loss_1x2, base.log_loss_1x2 + 0.03)

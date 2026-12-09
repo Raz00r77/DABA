@@ -99,14 +99,18 @@ class AgentConfig:
 @dataclass
 class ResidualMLConfig:
     enabled: bool = False
+    shadow_mode: bool = True
+    min_samples: int = 200
     max_shift: float = 0.04
-    min_training_matches: int = 150
+    min_training_matches: int = 200
 
 
 @dataclass
 class MetaAllocationConfig:
-    enabled: bool = True
-    min_settled_picks: int = 30
+    enabled: bool = False
+    shadow_mode: bool = True
+    min_samples: int = 200
+    min_settled_picks: int = 200
     neg_clv_ev_bump: float = 0.015
     pos_clv_stake_boost: float = 1.15
 

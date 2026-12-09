@@ -184,9 +184,10 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     ).fit(finished)
 
     residual_model: ResidualAlphaModel | None = None
-    if cfg.residual_ml.enabled:
+    residual_shadow = (not cfg.residual_ml.enabled) and cfg.residual_ml.shadow_mode
+    if cfg.residual_ml.enabled or residual_shadow:
         residual_model = ResidualAlphaModel(
-            min_training_matches=cfg.residual_ml.min_training_matches,
+            min_training_matches=min(cfg.residual_ml.min_samples, cfg.residual_ml.min_training_matches),
         ).fit(finished)
 
     all_candidates: list[BetCandidate] = []
@@ -218,12 +219,21 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             match_date=str(m["match_date"]),
         )
         if residual_model is not None and residual_model.is_fitted:
-            raw_pred = residual_model.adjust_prediction(
-                raw_pred,
-                m,
-                finished,
-                max_shift=cfg.residual_ml.max_shift,
-            )
+            if cfg.residual_ml.enabled:
+                raw_pred = residual_model.adjust_prediction(
+                    raw_pred,
+                    m,
+                    finished,
+                    max_shift=cfg.residual_ml.max_shift,
+                )
+            elif residual_shadow:
+                dh, dd, da = residual_model.predict_residuals(
+                    m, finished, max_shift=cfg.residual_ml.max_shift
+                )
+                print(
+                    f"[SHADOW RESIDUAL_ML] {m['home_team']} vs {m['away_team']}: "
+                    f"delta=({dh:+.4f}, {dd:+.4f}, {da:+.4f}) [not applied]"
+                )
         pred = apply_market_shrinkage(
             raw_pred,
             m,
@@ -306,7 +316,18 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         publisher.send_message(radar_msg, dashboard_url=env.dashboard_url)
 
     meta_alloc = MetaAllocator.from_store(store, cfg=cfg.meta_allocation)
-    portfolio = build_portfolio(filtered_candidates, cfg=cfg, meta_allocator=meta_alloc)
+    active_meta = meta_alloc if cfg.meta_allocation.enabled else None
+    if (not cfg.meta_allocation.enabled) and cfg.meta_allocation.shadow_mode:
+        shadow_leagues = sorted({c.league_code for c in filtered_candidates})
+        shadow_notes = [
+            f"{lg}:{meta_alloc.get_adjustment(lg, '1X2', allow_shadow=True).shrunk_clv_pct:+.2f}%"
+            for lg in shadow_leagues
+        ]
+        print(
+            f"[SHADOW META_ALLOC] settled={meta_alloc.total_settled}/{cfg.meta_allocation.min_samples} "
+            f"| preview=({', '.join(shadow_notes) or 'none'}) [not applied]"
+        )
+    portfolio = build_portfolio(filtered_candidates, cfg=cfg, meta_allocator=active_meta)
     if not portfolio:
         print("No +EV picks met the strict threshold today.")
         return
@@ -331,6 +352,12 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                     team_name = ((item.get("team") or {}).get("name")) or ""
                     if player_name:
                         injuries_summary.append(f"{player_name} ({team_name}: {reason})")
+                raw_lineups = api_football.fetch_lineups(int(ext_fid))
+                for lu in raw_lineups[:2]:
+                    t_name = ((lu.get("team") or {}).get("name")) or ""
+                    formation = lu.get("formation") or ""
+                    if t_name and formation:
+                        injuries_summary.append(f"Formazione confermata {t_name}: {formation}")
             except Exception:
                 pass
 

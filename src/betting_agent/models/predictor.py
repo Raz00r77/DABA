@@ -143,6 +143,66 @@ class TemperatureCalibrator:
         return self
 
 
+class BinaryTemperatureCalibrator:
+    """Out-of-fold binary temperature scaling (e.g. Over/Under 2.5) minimizing Log-Loss."""
+
+    def __init__(self, temperature: float = 1.0) -> None:
+        self.temperature = temperature
+
+    def calibrate(self, p_pos: float) -> tuple[float, float]:
+        t = max(0.5, min(2.5, self.temperature))
+        eps = 1e-6
+        p = max(eps, min(1.0 - eps, p_pos))
+        if abs(t - 1.0) < 1e-6:
+            return p, 1.0 - p
+        inv_t = 1.0 / t
+        q1 = p ** inv_t
+        q0 = (1.0 - p) ** inv_t
+        cal_p = q1 / (q1 + q0)
+        return cal_p, 1.0 - cal_p
+
+    def fit(self, probs_pos: list[float], outcomes: list[int]) -> "BinaryTemperatureCalibrator":
+        if len(probs_pos) < 80 or len(probs_pos) != len(outcomes):
+            self.temperature = 1.0
+            return self
+
+        eps = 1e-6
+
+        def _loss(temp: float) -> float:
+            inv_t = 1.0 / temp
+            tot = 0.0
+            for p_raw, y in zip(probs_pos, outcomes):
+                p = max(eps, min(1.0 - eps, p_raw))
+                q1 = p ** inv_t
+                q0 = (1.0 - p) ** inv_t
+                cal_p = q1 / (q1 + q0)
+                p_y = cal_p if y == 1 else (1.0 - cal_p)
+                tot += -math.log(max(eps, p_y))
+            return (tot / len(outcomes)) + 0.02 * ((temp - 1.0) ** 2)
+
+        best_t = 1.0
+        best_ll = _loss(1.0)
+        # Only soften overconfidence (T >= 1.0); never sharpen noisy O/U probabilities
+        for step in range(17):
+            t_cand = 1.0 + step * 0.05
+            ll = _loss(t_cand)
+            if ll < best_ll:
+                best_ll = ll
+                best_t = t_cand
+
+        low = max(1.0, best_t - 0.06)
+        high = min(1.80, best_t + 0.06)
+        for step in range(25):
+            t_cand = low + (high - low) * (step / 24.0)
+            ll = _loss(t_cand)
+            if ll < best_ll:
+                best_ll = ll
+                best_t = t_cand
+
+        self.temperature = round(best_t, 4)
+        return self
+
+
 def compute_prediction_uncertainty(
     dc_probs: tuple[float, float, float],
     elo_probs: tuple[float, float, float],
@@ -194,6 +254,7 @@ class MatchPredictor:
         )
         self.elo = EloTracker()
         self.calibrator = TemperatureCalibrator(temperature=1.0)
+        self.ou_calibrator = BinaryTemperatureCalibrator(temperature=1.0)
         self.league_strengths: dict[str, float] = league_strengths or {}
         self.team_league: dict[str, str] = {}
         self.team_match_counts: dict[str, int] = {}
@@ -252,6 +313,7 @@ class MatchPredictor:
 
         # Strict chronological Out-Of-Fold calibration (70% fit -> 30% OOF log-loss optimization)
         self.calibrator = TemperatureCalibrator(temperature=1.0)
+        self.ou_calibrator = BinaryTemperatureCalibrator(temperature=1.0)
         if self.enable_temperature_calibration and len(finished) >= 80:
             split_idx = int(len(finished) * 0.70)
             train_slice = finished[:split_idx]
@@ -268,8 +330,10 @@ class MatchPredictor:
 
                 oof_probs: list[tuple[float, float, float]] = []
                 oof_outcomes: list[int] = []
+                oof_ou_probs: list[float] = []
+                oof_ou_outcomes: list[int] = []
                 for m in oof_slice:
-                    _, probs, _ = self._raw_blend_1x2(
+                    dc_p, probs, _ = self._raw_blend_1x2(
                         oof_dc,
                         oof_elo,
                         str(m["home_team"]),
@@ -282,8 +346,11 @@ class MatchPredictor:
                     outcome = 0 if hg > ag else (1 if hg == ag else 2)
                     oof_probs.append(probs)
                     oof_outcomes.append(outcome)
+                    oof_ou_probs.append(dc_p.prob_over25)
+                    oof_ou_outcomes.append(1 if (hg + ag) > 2 else 0)
 
                 self.calibrator.fit(oof_probs, oof_outcomes)
+                self.ou_calibrator.fit(oof_ou_probs, oof_ou_outcomes)
 
         self.dc = DixonColesModel(
             half_life_days=self.half_life_days,
@@ -343,8 +410,11 @@ class MatchPredictor:
         tot = max(1e-9, p_h + p_d + p_a)
         p_h, p_d, p_a = p_h / tot, p_d / tot, p_a / tot
 
+        p_over25 = dc_pred.prob_over25
+        p_under25 = dc_pred.prob_under25
         if self.enable_temperature_calibration:
             p_h, p_d, p_a = self.calibrator.calibrate(p_h, p_d, p_a)
+            p_over25, p_under25 = self.ou_calibrator.calibrate(p_over25)
 
         min_games = min(
             self.team_match_counts.get(home_team, 0),
@@ -369,8 +439,8 @@ class MatchPredictor:
             prob_x2=round(p_d + p_a, 5),
             prob_12=round(p_h + p_a, 5),
             prob_over15=dc_pred.prob_over15,
-            prob_over25=dc_pred.prob_over25,
-            prob_under25=dc_pred.prob_under25,
+            prob_over25=round(p_over25, 5),
+            prob_under25=round(p_under25, 5),
             prob_under35=dc_pred.prob_under35,
             prob_btts_yes=dc_pred.prob_btts_yes,
             prob_btts_no=dc_pred.prob_btts_no,
