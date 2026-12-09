@@ -25,3 +25,6 @@ betting-agent build-dashboard
 4. *(Opzionale)* Carica `bot_webhook/cloudflare_worker.js` su **Cloudflare Workers** (free tier) e registra il webhook su Telegram per avere `/stats`, `/bankroll` e `/dashboard` sempre attivi.
 
 > ⚠️ **Disclaimer**: Analisi statistiche a scopo informativo (+18). Nessuna garanzia di vincita. Rispetta sempre la gestione del bankroll.
+
+## Evoluzione & Tuning
+Il piano di tuning dei parametri quantitativi e la roadmap evolutiva (`v1.1` → `v2.0`) sono tracciati in [ARCHITECTURE_EVOLUTION.md](ARCHITECTURE_EVOLUTION.md).
