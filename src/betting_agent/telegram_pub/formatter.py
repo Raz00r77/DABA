@@ -1,4 +1,4 @@
-"""HTML message formatters for Telegram Channel broadcasts."""
+"""HTML message formatters for Telegram Channel broadcasts with clear Italian bet wording."""
 
 from __future__ import annotations
 
@@ -6,12 +6,46 @@ import html
 from typing import Any
 
 from betting_agent.agent.schemas import DeepAnalysisReport
-from betting_agent.strategy.portfolio import PortfolioPick
+from betting_agent.strategy.portfolio import BetCandidate, PortfolioPick
 
 DEFAULT_DISCLAIMER = (
     "⚠️ <i>Analisi statistiche a scopo informativo (+18). "
     "Nessuna garanzia di vincita. Gioca responsabilmente.</i>"
 )
+
+
+def humanize_leg_selection(leg: BetCandidate) -> str:
+    m = leg.market.upper()
+    s = leg.selection.upper()
+    if m == "1X2":
+        if s == "HOME":
+            return f"Esito Finale: 1 (Vince {leg.home_team})"
+        if s == "DRAW":
+            return "Esito Finale: X (Pareggio)"
+        if s == "AWAY":
+            return f"Esito Finale: 2 (Vince {leg.away_team})"
+    if m == "DOUBLE_CHANCE":
+        if s == "1X":
+            return f"Doppia Chance: 1X ({leg.home_team} vince o pareggia)"
+        if s == "X2":
+            return f"Doppia Chance: X2 ({leg.away_team} pareggia o vince)"
+        if s == "12":
+            return "Doppia Chance: 12 (Vince una delle due, no pareggio)"
+    if m == "TOTALS":
+        if s == "OVER_1.5":
+            return "Over 1.5 Gol (almeno 2 gol totali)"
+        if s == "OVER_2.5":
+            return "Over 2.5 Gol (almeno 3 gol totali)"
+        if s == "UNDER_2.5":
+            return "Under 2.5 Gol (massimo 2 gol totali)"
+        if s == "UNDER_3.5":
+            return "Under 3.5 Gol (massimo 3 gol totali)"
+    if m == "BTTS":
+        if s == "YES":
+            return "GOL (segnano entrambe le squadre)"
+        if s == "NO":
+            return "NO GOL (almeno una squadra non segna)"
+    return f"{leg.market} · {leg.selection}"
 
 
 def format_pick_message(
@@ -31,11 +65,11 @@ def format_pick_message(
     for idx, leg in enumerate(pick.legs, start=1):
         prefix = f"{idx}. " if len(pick.legs) > 1 else ""
         match_lbl = html.escape(f"{leg.home_team} vs {leg.away_team}")
-        mkt_lbl = html.escape(f"{leg.market} · {leg.selection}")
+        mkt_lbl = html.escape(humanize_leg_selection(leg))
         lines.append(
             f"{prefix}⚽ <b>{match_lbl}</b> [<code>{html.escape(leg.league_code)}</code>]\n"
-            f"   📌 Giocata: <b>{mkt_lbl}</b> @ <b>{leg.odds:.2f}</b> "
-            f"(Prob: {leg.model_prob * 100:.1f}%)"
+            f"   ✅ <b>Giocata: {mkt_lbl}</b>\n"
+            f"   🏷 Quota: <b>{leg.odds:.2f}</b> (Prob: {leg.model_prob * 100:.1f}%)"
         )
 
     lines.append("")

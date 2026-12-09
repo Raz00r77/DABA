@@ -2,18 +2,50 @@
  * Zero-cost Serverless Telegram Group & Private Bot Webhook (Cloudflare Workers).
  *
  * - ZERO external sports/odds/AI API calls on user queries (reads GitHub Pages JSON).
- * - Persists user personal budget in Neon PostgreSQL `users` table via Neon HTTP SQL API.
- * - Supports 1-click inline keyboards (`Safe`, `Smart`, `Bomba`, `➕ Aggiungi evento`, quick budgets)
- *   and `/radar` (Value & Trap Radar).
+ * - Direct stake sizing in EUR (1€, 2€, 5€, 10€ quick buttons or custom `/schedina 5 smart`).
+ * - Persists user default stake in Neon PostgreSQL `users` table via Neon HTTP SQL API.
+ * - Crystal-clear Italian bet descriptions (Esito Finale 1/X/2, Doppia Chance 1X/X2, Over/Under, Gol/NoGol).
  */
 
 const DISCLAIMER =
-  "\n\n⚠️ <i>Analisi statistiche (+18). Nessuna garanzia di vincita. Gestisci sempre il bankroll.</i>";
+  "\n\n⚠️ <i>Analisi statistiche (+18). Nessuna garanzia di vincita. Gioca responsabilmente.</i>";
 
-function parseBudget(raw, fallback = 100) {
-  const n = parseFloat(raw);
-  if (isNaN(n) || n < 10) return fallback;
-  return Math.min(n, 100000);
+function parseStake(raw, fallback = 5) {
+  const cleaned = String(raw || "").replace("€", "").replace(",", ".").trim();
+  const n = parseFloat(cleaned);
+  if (isNaN(n) || n < 0.5) return fallback;
+  return Math.min(n, 50000);
+}
+
+function humanizeSelection(leg) {
+  const m = String(leg.market || "").toUpperCase();
+  const s = String(leg.selection || "").toUpperCase();
+  const matchStr = String(leg.match || "");
+  const [homeRaw, awayRaw] = matchStr.split(" - ");
+  const home = (homeRaw || "Casa").trim();
+  const away = (awayRaw || "Ospite").trim();
+
+  if (m === "1X2") {
+    if (s === "HOME") return `Esito Finale: 1 (Vince ${home})`;
+    if (s === "DRAW") return "Esito Finale: X (Pareggio)";
+    if (s === "AWAY") return `Esito Finale: 2 (Vince ${away})`;
+  }
+  if (m === "DOUBLE_CHANCE") {
+    if (s === "1X") return `Doppia Chance: 1X (${home} vince o pareggia)`;
+    if (s === "X2") return `Doppia Chance: X2 (${away} pareggia o vince)`;
+    if (s === "12") return "Doppia Chance: 12 (Vince una delle due, no pareggio)";
+  }
+  if (m === "TOTALS") {
+    if (s === "OVER_1.5") return "Over 1.5 Gol (almeno 2 gol totali)";
+    if (s === "OVER_2.5") return "Over 2.5 Gol (almeno 3 gol totali)";
+    if (s === "UNDER_2.5") return "Under 2.5 Gol (massimo 2 gol totali)";
+    if (s === "UNDER_3.5") return "Under 3.5 Gol (massimo 3 gol totali)";
+  }
+  if (m === "BTTS") {
+    if (s === "YES") return "GOL (segnano entrambe le squadre)";
+    if (s === "NO") return "NO GOL (almeno una squadra non segna)";
+  }
+  return `${leg.market} ${leg.selection}`;
 }
 
 function getNeonSqlUrl(connStr) {
@@ -46,7 +78,7 @@ async function neonQuery(env, query, params = []) {
   }
 }
 
-async function getUserBudget(env, userId, fallback = 100) {
+async function getUserDefaultStake(env, userId, fallback = 5) {
   if (!userId || !env.DATABASE_URL) return fallback;
   const data = await neonQuery(
     env,
@@ -54,10 +86,10 @@ async function getUserBudget(env, userId, fallback = 100) {
     [Number(userId)]
   );
   const val = data?.rows?.[0]?.bankroll_eur;
-  return val ? parseBudget(val, fallback) : fallback;
+  return val ? parseStake(val, fallback) : fallback;
 }
 
-async function saveUserBudget(env, userId, username, amount) {
+async function saveUserDefaultStake(env, userId, username, amount) {
   if (!userId || !env.DATABASE_URL) return false;
   const nowIso = new Date().toISOString();
   const data = await neonQuery(
@@ -92,7 +124,7 @@ function buildDynamicSlip(pool, targetLegs, profileLabel) {
   const stakePct = Number(Math.max(0.001, 0.022 / Math.pow(n, 0.85)).toFixed(4));
 
   return {
-    profile: profileLabel || `CATENA ${n} EVENTI`,
+    profile: profileLabel || `CATENA PERSONALIZZATA (${n} Eventi)`,
     legs_count: legs.length,
     total_odds: totOdds,
     min_acceptable_odds: minOdds,
@@ -104,7 +136,7 @@ function buildDynamicSlip(pool, targetLegs, profileLabel) {
   };
 }
 
-function resolveSlip(pool, mode, budget, customLegs) {
+function resolveSlip(pool, mode, customLegs) {
   if (["safe", "smart", "bomba", "superbomba", "jackpot"].includes(mode) && !customLegs) {
     if (pool.presets && pool.presets[mode]) {
       return { slip: pool.presets[mode], mode, legsCount: pool.presets[mode].legs_count };
@@ -112,66 +144,70 @@ function resolveSlip(pool, mode, budget, customLegs) {
   }
   const fallbackLegs = { safe: 2, smart: 4, bomba: 6, superbomba: 9, jackpot: 12 };
   const n = customLegs || fallbackLegs[mode] || 4;
-  const slip = buildDynamicSlip(pool, n, `CATENA ${n} EVENTI`);
+  const slip = buildDynamicSlip(pool, n, `CATENA PERSONALIZZATA (${n} Eventi)`);
   return slip ? { slip, mode: "custom", legsCount: slip.legs_count } : null;
 }
 
-function slipKeyboard(mode, budget, legsCount, maxLegs) {
-  const b = Math.round(budget);
+function slipKeyboard(mode, stakeEur, legsCount, maxLegs) {
+  const s = Number(stakeEur);
   const cap = Math.min(15, maxLegs || 15);
   const nextN = Math.min(cap, legsCount + 1);
   const row1 = [
-    { text: "🛡 Safe", callback_data: `slip:safe:${b}:0` },
-    { text: "⚡ Smart", callback_data: `slip:smart:${b}:0` },
-    { text: "💣 Bomba", callback_data: `slip:bomba:${b}:0` },
+    { text: "🛡 Safe (2)", callback_data: `slip:safe:${s}:0` },
+    { text: "⚡ Smart (4)", callback_data: `slip:smart:${s}:0` },
+    { text: "💣 Bomba (6)", callback_data: `slip:bomba:${s}:0` },
   ];
   const row2 = [
-    { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${b}:0` },
-    { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${b}:0` },
+    { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${s}:0` },
+    { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${s}:0` },
   ];
   const rows = [row1, row2];
   if (legsCount < cap) {
-    rows.push([{ text: `➕ Aggiungi evento (${nextN} leg)`, callback_data: `slip:custom:${b}:${nextN}` }]);
+    rows.push([{ text: `➕ Aggiungi evento (${nextN} partite)`, callback_data: `slip:custom:${s}:${nextN}` }]);
   }
   rows.push([
-    { text: "50€", callback_data: `slip:${mode}:50:${mode === "custom" ? legsCount : 0}` },
-    { text: "100€", callback_data: `slip:${mode}:100:${mode === "custom" ? legsCount : 0}` },
-    { text: "250€", callback_data: `slip:${mode}:250:${mode === "custom" ? legsCount : 0}` },
-    { text: "500€", callback_data: `slip:${mode}:500:${mode === "custom" ? legsCount : 0}` },
+    { text: "1€", callback_data: `slip:${mode}:1:${mode === "custom" ? legsCount : 0}` },
+    { text: "2€", callback_data: `slip:${mode}:2:${mode === "custom" ? legsCount : 0}` },
+    { text: "5€", callback_data: `slip:${mode}:5:${mode === "custom" ? legsCount : 0}` },
+    { text: "10€", callback_data: `slip:${mode}:10:${mode === "custom" ? legsCount : 0}` },
   ]);
   return { inline_keyboard: rows };
 }
 
-function formatSlip(slip, budget) {
-  const stakeEur = (budget * slip.recommended_stake_pct).toFixed(2);
-  const potentialWin = (parseFloat(stakeEur) * slip.total_odds).toFixed(2);
-  const evPct = (slip.expected_value * 100).toFixed(1);
+function formatSlip(slip, stakeEur) {
+  const stake = Number(stakeEur);
+  const potentialWin = (stake * Number(slip.total_odds)).toFixed(2);
+  const netProfit = (stake * (Number(slip.total_odds) - 1)).toFixed(2);
+  const evPct = (Number(slip.expected_value) * 100).toFixed(1);
 
-  const lines = [`🎟 <b>SCHEDINA SETTIMANALE — ${slip.profile}</b>`, ""];
+  const lines = [
+    `🎟 <b>SCHEDINA PRONTA — ${slip.profile}</b>`,
+    `📌 <b>${slip.legs_count} eventi</b> selezionati (max 1 giocata per partita)`,
+    "",
+  ];
 
   slip.legs.forEach((leg, i) => {
-    const badgeStr = leg.badge ? ` ${leg.badge}` : "";
-    const reasonLine = leg.reason ? `\n   💡 <i>${leg.reason}</i>` : "";
+    const badgeStr = leg.badge ? ` · ${leg.badge}` : "";
+    const humanPick = humanizeSelection(leg);
+    const reasonLine = leg.reason ? `\n   💬 <i>${leg.reason}</i>` : "";
     lines.push(
       `${i + 1}. ⚽ <b>${leg.match}</b> [<code>${leg.league}</code> · ${leg.match_date}]${badgeStr}\n` +
-        `   📌 <b>${leg.market} ${leg.selection}</b> @ <b>${Number(leg.odds).toFixed(2)}</b> ` +
-        `(Prob ${(leg.model_prob * 100).toFixed(0)}% · xG ${leg.xg})` +
+        `   ✅ <b>Giocata: ${humanPick}</b>\n` +
+        `   🏷 Quota: <b>${Number(leg.odds).toFixed(2)}</b> (Min ADM: ${Number(leg.min_odds).toFixed(2)}) · Prob: ${(leg.model_prob * 100).toFixed(0)}% · xG: <code>${leg.xg}</code>` +
         reasonLine
     );
   });
 
   lines.push("");
+  lines.push("━━━━━━━━━━━━━━━━━━━━");
   lines.push(
-    `💰 Quota Totale: <b>${Number(slip.total_odds).toFixed(2)}</b> | ` +
-      `Quota Min. ADM: <b>${Number(slip.min_acceptable_odds).toFixed(2)}</b>`
+    `💰 <b>Quota Totale: ${Number(slip.total_odds).toFixed(2)}</b> (Quota Min. ADM: ${Number(slip.min_acceptable_odds).toFixed(2)})`
   );
   lines.push(
-    `📈 EV Stimato: <b>${evPct >= 0 ? "+" : ""}${evPct}%</b> | ` +
-      `Prob. Combinata: <b>${(slip.combined_prob * 100).toFixed(1)}%</b>`
+    `💵 <b>Puntata: ${stake.toFixed(2)} €</b> → 🏆 <b>Vincita Potenziale: ${potentialWin} €</b> (+${netProfit} € netti)`
   );
   lines.push(
-    `💵 Puntata (su ${budget.toFixed(0)} €): <b>${stakeEur} €</b> (${slip.recommended_stake_units}u) ` +
-      `→ Vincita pot.: <b>${potentialWin} €</b>`
+    `📊 Prob. Combinata: <b>${(slip.combined_prob * 100).toFixed(1)}%</b> | Valore Statistico (EV): <b>${evPct >= 0 ? "+" : ""}${evPct}%</b>`
   );
 
   return lines.join("\n") + DISCLAIMER;
@@ -186,7 +222,7 @@ function formatRadar(pool) {
   ];
 
   const sharps = radar.sharp_signals || [];
-  lines.push("💎 <b>Sharp Money vs Quote EU/ADM:</b>");
+  lines.push("💎 <b>Sharp Money vs Quote EU/ADM (Valore Reale):</b>");
   if (sharps.length) {
     sharps.slice(0, 4).forEach((s) => {
       const edge = s.sharp_edge_pct !== null && s.sharp_edge_pct !== undefined ? ` · Sharp ${s.sharp_edge_pct > 0 ? "+" : ""}${s.sharp_edge_pct}%` : "";
@@ -197,7 +233,7 @@ function formatRadar(pool) {
   }
 
   const traps = radar.trap_alerts || [];
-  lines.push("\n⚠️ <b>Trap Alert (Favorite sopravvalutate):</b>");
+  lines.push("\n⚠️ <b>Trap Alert (Favorite sopravvalutate da evitare):</b>");
   if (traps.length) {
     traps.slice(0, 4).forEach((t) => {
       lines.push(`• [<code>${t.league}</code>] <b>${t.match}</b> (${t.selection}) — ${t.reason}`);
@@ -209,16 +245,52 @@ function formatRadar(pool) {
   const under = radar.undervalued_teams || [];
   const over = radar.overperforming_teams || [];
   if (under.length || over.length) {
-    lines.push("\n📊 <b>Indice xG Luck / Regressione (ultime 6):</b>");
+    lines.push("\n📊 <b>Indice xG Luck / Regressione (ultime 6 gare):</b>");
     if (under.length) {
-      lines.push("📈 <i>Sottovalutate (xG &gt;&gt; Gol):</i> " + under.map((u) => `${u.team} (+${u.xg_diff} xG)`).join(", "));
+      lines.push("📈 <i>Sottovalutate (creano molto ma segnano poco):</i> " + under.map((u) => `${u.team} (+${u.xg_diff} xG)`).join(", "));
     }
     if (over.length) {
-      lines.push("📉 <i>Over-performing (rischio calo):</i> " + over.map((o) => `${o.team} (${o.xg_diff} xG)`).join(", "));
+      lines.push("📉 <i>Over-performing (a rischio calo):</i> " + over.map((o) => `${o.team} (${o.xg_diff} xG)`).join(", "));
     }
   }
 
   return lines.join("\n") + DISCLAIMER;
+}
+
+function formatHelp(savedStake) {
+  return (
+    "⚽ <b>GUIDA COMPLETA — Deep Analysis Betting Bot</b>\n" +
+    "<i>Campionati coperti: Serie A, Serie B, Premier League, Bundesliga, Champions &amp; Europa League</i>\n\n" +
+    "━━━━━━━━━━━━━━━━━━━━\n" +
+    "🎟 <b>1. GENERARE SCHEDINE (1-Click)</b>\n" +
+    "• <code>/schedina</code> — Genera la schedina <b>Smart</b> con la tua puntata predefinita (<b>" +
+    savedStake.toFixed(2) +
+    " €</b>).\n" +
+    "• <code>/schedina 5 smart</code> — Schedina Smart puntando <b>5 €</b> esatti.\n" +
+    "• <code>/schedina 2 superbomba</code> — Multipla da <b>9 eventi</b> puntando <b>2 €</b>.\n" +
+    "• <code>/schedina 1 jackpot</code> — Multipla gigante da <b>12 eventi</b> puntando <b>1 €</b>.\n" +
+    "• <code>/schedina 5 8</code> — Catena personalizzata da <b>8 eventi</b> con puntata <b>5 €</b>.\n" +
+    "💡 Sotto ogni schedina puoi cambiare profilo, cliccare <b>➕ Aggiungi evento</b> (fino a 15) o cambiare puntata al volo (<b>1€ · 2€ · 5€ · 10€</b>).\n\n" +
+    "⚙️ <b>2. PROFILI DISPONIBILI</b>\n" +
+    "• 🛡 <b>Safe</b> (2 eventi · alta probabilità)\n" +
+    "• ⚡ <b>Smart</b> (4 eventi · equilibrio quota/valore +EV)\n" +
+    "• 💣 <b>Bomba</b> (6 eventi · moltiplicatore medio-alto)\n" +
+    "• 🔥 <b>SuperBomba</b> (9 eventi · alto moltiplicatore)\n" +
+    "• 💎 <b>Jackpot</b> (12 eventi · multipla gigante)\n\n" +
+    "📌 <b>3. ALTRI COMANDI UTILI</b>\n" +
+    "• <code>/setbudget 5</code> — Salva la tua puntata predefinita in € (così non la riscrivi ogni volta).\n" +
+    "• <code>/settimana 5</code> — Mostra tutte le schedine della settimana in un colpo solo.\n" +
+    "• <code>/singole 10</code> — Migliori giocate <b>Singole +EV</b> (le più profittevoli nel lungo periodo).\n" +
+    "• <code>/radar</code> — <b>Value &amp; Trap Radar</b>: quote sharp, favorite trappola e squadre sottovalutate sugli xG.\n" +
+    "• <code>/partite</code> — Elenco match della settimana con xG attesi e probabilità 1/X/2.\n" +
+    "• <code>/bankroll 200</code> — Ti dice quanto puntare su ogni profilo dato un bankroll totale (es. 200 €).\n" +
+    "• <code>/stats</code> — Rendimento reale e trasparente (Yield, Win Rate, CLV).\n\n" +
+    "📖 <b>LEGENDA VELOCE</b>\n" +
+    "• <b>Quota Min. ADM</b>: la quota minima accettabile sul tuo bookmaker (SNAI, Sisal, Bet365, ecc.) per mantenere valore.\n" +
+    "• <b>EV%</b>: Expected Value (vantaggio matematico stimato rispetto al bookmaker).\n" +
+    "• <b>xG</b>: Expected Goals (gol attesi stimati dal modello statistico).\n" +
+    "<i>Tutte le risposte del bot usano dati pre-calcolati: 0 consumo API per le richieste del gruppo.</i>"
+  );
 }
 
 async function fetchJson(url) {
@@ -256,17 +328,17 @@ export default {
       await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
 
       if (data.startsWith("slip:") && chatId && msgId) {
-        const [, mode, budgetStr, legsStr] = data.split(":");
-        const budget = parseBudget(budgetStr, 100);
+        const [, mode, stakeStr, legsStr] = data.split(":");
+        const stakeEur = parseStake(stakeStr, 5);
         const customLegs = parseInt(legsStr || "0", 10) || 0;
         try {
           const pool = await fetchJson(weeklyUrl);
-          const resolved = resolveSlip(pool, mode, budget, customLegs);
+          const resolved = resolveSlip(pool, mode, customLegs);
           if (resolved) {
-            const text = formatSlip(resolved.slip, budget);
+            const text = formatSlip(resolved.slip, stakeEur);
             const kb = slipKeyboard(
               resolved.mode,
-              budget,
+              stakeEur,
               resolved.legsCount,
               (pool.ranked_candidates || []).length
             );
@@ -278,9 +350,7 @@ export default {
               reply_markup: kb,
             });
           }
-        } catch {
-          // ignore stale callback
-        }
+        } catch {}
       }
       return new Response("OK", { status: 200 });
     }
@@ -308,74 +378,71 @@ export default {
 
     try {
       if (cmd === "/start" || cmd === "/help") {
-        const saved = await getUserBudget(env, userId, 100);
-        reply =
-          "⚽ <b>Deep Analysis Betting Bot</b>\n" +
-          "<i>Serie A, Serie B, Premier League, Bundesliga &amp; Coppe Europee</i>\n\n" +
-          "Comandi rapidi (0 chiamate API per query):\n" +
-          "• <code>/schedina [budget] [safe|smart|bomba|superbomba|jackpot|N]</code> — Schedina 1-click (fino a 15 leg)\n" +
-          `• <code>/setbudget [euro]</code> — Salva il tuo bankroll su Neon (attuale: <b>${saved.toFixed(0)} €</b>)\n` +
-          "• <code>/radar</code> — Sharp Money, Trap Alert &amp; Indice xG Luck\n" +
-          "• <code>/settimana [budget]</code> — Piano settimanale multi-importo\n" +
-          "• <code>/singole [budget]</code> — Migliori Singole Value (+EV)\n" +
-          "• <code>/partite</code> — Match della settimana con xG e probabilità\n" +
-          "• <code>/stats</code> — Yield, Win Rate e CLV live";
+        const saved = await getUserDefaultStake(env, userId, 5);
+        reply = formatHelp(saved);
         replyMarkup = {
           inline_keyboard: [
             [
-              { text: "🛡 Safe", callback_data: `slip:safe:${Math.round(saved)}:0` },
-              { text: "⚡ Smart", callback_data: `slip:smart:${Math.round(saved)}:0` },
-              { text: "💣 Bomba", callback_data: `slip:bomba:${Math.round(saved)}:0` },
+              { text: "🛡 Safe (2)", callback_data: `slip:safe:${saved}:0` },
+              { text: "⚡ Smart (4)", callback_data: `slip:smart:${saved}:0` },
+              { text: "💣 Bomba (6)", callback_data: `slip:bomba:${saved}:0` },
             ],
             [
-              { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${Math.round(saved)}:0` },
-              { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${Math.round(saved)}:0` },
+              { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${saved}:0` },
+              { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${saved}:0` },
             ],
           ],
         };
       } else if (cmd === "/setbudget") {
-        const amount = parseFloat(args[0]);
-        if (isNaN(amount) || amount < 10 || amount > 100000) {
-          reply = "⚠️ Usa: <code>/setbudget 300</code> (importo tra 10 € e 100.000 €).";
+        const amount = parseFloat(String(args[0] || "").replace("€", "").replace(",", "."));
+        if (isNaN(amount) || amount < 0.5 || amount > 50000) {
+          reply = "⚠️ Usa: <code>/setbudget 5</code> per salvare la tua puntata predefinita (es. 1, 2, 5, 10 €).";
         } else {
-          const ok = await saveUserBudget(env, userId, username, amount);
-          const unit = (amount / 100).toFixed(2);
+          const ok = await saveUserDefaultStake(env, userId, username, amount);
           reply = ok
-            ? `✅ Budget personale salvato su Neon: <b>${amount.toFixed(0)} €</b> (1.00u = <b>${unit} €</b>).\nOra puoi usare <code>/schedina</code> o <code>/settimana</code> senza riscriverlo!`
-            : `💼 Budget impostato per la sessione: <b>${amount.toFixed(0)} €</b> (1u = ${unit} €).`;
+            ? `✅ Puntata predefinita salvata su Neon: <b>${amount.toFixed(2)} €</b>.\nD'ora in poi <code>/schedina</code> userà automaticamente <b>${amount.toFixed(2)} €</b>!`
+            : `💼 Puntata predefinita impostata: <b>${amount.toFixed(2)} €</b>.`;
         }
       } else if (cmd === "/schedina") {
-        let budget = await getUserBudget(env, userId, 100);
+        let stakeEur = await getUserDefaultStake(env, userId, 5);
         let mode = "smart";
         let customLegs = 0;
+        const numericArgs = [];
 
         for (const a of args) {
           const low = a.toLowerCase();
           if (["safe", "smart", "bomba", "superbomba", "jackpot"].includes(low)) {
             mode = low;
-          } else if (!isNaN(parseFloat(a))) {
-            const val = parseFloat(a);
-            if (val >= 2 && val <= 15 && Number.isInteger(val) && args.length >= 2) {
-              customLegs = val;
-              mode = "custom";
-            } else if (val >= 16) {
-              budget = parseBudget(val, budget);
-            } else if (val >= 2 && val <= 15 && Number.isInteger(val)) {
-              customLegs = val;
-              mode = "custom";
+          } else if (/^\d+(leg|eventi|e)$/i.test(low)) {
+            customLegs = Math.max(2, Math.min(15, parseInt(low, 10)));
+            mode = "custom";
+          } else {
+            const val = parseFloat(low.replace("€", "").replace(",", "."));
+            if (!isNaN(val) && val > 0) {
+              numericArgs.push(val);
             }
           }
         }
 
+        // First numeric arg is ALWAYS exact stake in EUR (e.g. `/schedina 2`, `/schedina 5 smart`, `/schedina 5 8`)
+        if (numericArgs.length >= 1) {
+          stakeEur = parseStake(numericArgs[0], stakeEur);
+        }
+        // Second numeric arg (if 2..15) is custom number of legs (e.g. `/schedina 5 8`)
+        if (numericArgs.length >= 2 && Number.isInteger(numericArgs[1]) && numericArgs[1] >= 2 && numericArgs[1] <= 15) {
+          customLegs = numericArgs[1];
+          mode = "custom";
+        }
+
         const pool = await fetchJson(weeklyUrl);
-        const resolved = resolveSlip(pool, mode, budget, customLegs);
+        const resolved = resolveSlip(pool, mode, customLegs);
         if (!resolved) {
           reply = `⏳ Nessuna schedina disponibile al momento (aggiornamento: ${pool.updated_at || "N/D"}).`;
         } else {
-          reply = formatSlip(resolved.slip, budget);
+          reply = formatSlip(resolved.slip, stakeEur);
           replyMarkup = slipKeyboard(
             resolved.mode,
-            budget,
+            stakeEur,
             resolved.legsCount,
             (pool.ranked_candidates || []).length
           );
@@ -384,60 +451,60 @@ export default {
         const pool = await fetchJson(weeklyUrl);
         reply = formatRadar(pool);
       } else if (cmd === "/settimana") {
-        const budget = args[0] ? parseBudget(args[0], 100) : await getUserBudget(env, userId, 100);
+        const stakeEur = args[0] ? parseStake(args[0], 5) : await getUserDefaultStake(env, userId, 5);
         const pool = await fetchJson(weeklyUrl);
         const lines = [
-          `📅 <b>PIANO SETTIMANALE STRUTTURATO</b> (Budget: <b>${budget.toFixed(0)} €</b>)`,
+          `📅 <b>PIANO SETTIMANALE COMPLETO</b> (Puntata base: <b>${stakeEur.toFixed(2)} €</b>)`,
           `<i>Aggiornato: ${pool.updated_at} · Match analizzati: ${pool.matches_count}</i>`,
           "",
         ];
         if (pool.singles && pool.singles.length > 0) {
           const top = pool.singles[0];
-          const eur = (budget * top.recommended_stake_pct).toFixed(2);
+          const win = (stakeEur * Number(top.odds)).toFixed(2);
           lines.push(
-            `🎯 <b>1. Singola Core (+EV)</b> — Puntata: <b>${eur} €</b> (${top.recommended_stake_units}u)\n` +
-              `   • ${top.match}: <b>${top.market} ${top.selection}</b> @ ${top.odds} (EV +${(top.ev * 100).toFixed(1)}%)\n` +
-              (top.reason ? `   💡 <i>${top.reason}</i>` : "")
+            `🎯 <b>Singola Top (+EV)</b> — Puntata: <b>${stakeEur.toFixed(2)} €</b> → Vincita: <b>${win} €</b>\n` +
+              `   • ${top.match}: <b>${humanizeSelection(top)}</b> @ ${top.odds}`
           );
         }
         for (const key of ["safe", "smart", "bomba", "superbomba", "jackpot"]) {
           const s = pool.presets && pool.presets[key];
           if (!s) continue;
-          const eur = (budget * s.recommended_stake_pct).toFixed(2);
-          const legList = s.legs.map((l) => `${l.match} (${l.selection})`).join(" + ");
+          const win = (stakeEur * Number(s.total_odds)).toFixed(2);
           lines.push(
-            `\n🎟 <b>${s.profile}</b> — Puntata: <b>${eur} €</b> (${s.recommended_stake_units}u)\n` +
-              `   • Quota <b>${s.total_odds}</b> · ${legList}`
+            `\n🎟 <b>${s.profile}</b> (${s.legs_count} eventi)\n` +
+              `   • Quota <b>${s.total_odds}</b> · Puntata <b>${stakeEur.toFixed(2)} €</b> → Vincita: <b>${win} €</b>`
           );
         }
+        lines.push("\n👇 <i>Tocca un profilo qui sotto per vedere la schedina completa con le giocate dettagliate:</i>");
         reply = lines.join("\n") + DISCLAIMER;
         replyMarkup = {
           inline_keyboard: [
             [
-              { text: "🛡 Safe", callback_data: `slip:safe:${Math.round(budget)}:0` },
-              { text: "⚡ Smart", callback_data: `slip:smart:${Math.round(budget)}:0` },
-              { text: "💣 Bomba", callback_data: `slip:bomba:${Math.round(budget)}:0` },
+              { text: "🛡 Safe (2)", callback_data: `slip:safe:${stakeEur}:0` },
+              { text: "⚡ Smart (4)", callback_data: `slip:smart:${stakeEur}:0` },
+              { text: "💣 Bomba (6)", callback_data: `slip:bomba:${stakeEur}:0` },
             ],
             [
-              { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${Math.round(budget)}:0` },
-              { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${Math.round(budget)}:0` },
+              { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${stakeEur}:0` },
+              { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${stakeEur}:0` },
             ],
           ],
         };
       } else if (cmd === "/singole") {
-        const budget = args[0] ? parseBudget(args[0], 100) : await getUserBudget(env, userId, 100);
+        const stakeEur = args[0] ? parseStake(args[0], 5) : await getUserDefaultStake(env, userId, 5);
         const pool = await fetchJson(weeklyUrl);
         if (!pool.singles || pool.singles.length === 0) {
           reply = "⏳ Nessuna singola +EV sopra soglia per i match di questa settimana.";
         } else {
-          const lines = [`🎯 <b>MIGLIORI SINGOLE VALUE (+EV)</b> (Budget: ${budget.toFixed(0)} €)`, ""];
+          const lines = [`🎯 <b>MIGLIORI SINGOLE VALUE (+EV)</b> (Puntata: ${stakeEur.toFixed(2)} €)`, ""];
           pool.singles.forEach((s, i) => {
-            const eur = (budget * s.recommended_stake_pct).toFixed(2);
-            const reasonLine = s.reason ? `\n   💡 <i>${s.reason}</i>` : "";
+            const win = (stakeEur * Number(s.odds)).toFixed(2);
+            const reasonLine = s.reason ? `\n   💬 <i>${s.reason}</i>` : "";
             lines.push(
               `${i + 1}. ⚽ <b>${s.match}</b> [<code>${s.league}</code>]\n` +
-                `   📌 <b>${s.market} ${s.selection}</b> @ <b>${s.odds}</b> (Min ADM: ${s.min_odds})\n` +
-                `   📈 EV: <b>+${(s.ev * 100).toFixed(1)}%</b> | Stake: <b>${eur} €</b> (${s.recommended_stake_units}u)` +
+                `   ✅ <b>Giocata: ${humanizeSelection(s)}</b>\n` +
+                `   🏷 Quota: <b>${s.odds}</b> (Min ADM: ${s.min_odds}) · EV: <b>+${(s.ev * 100).toFixed(1)}%</b>\n` +
+                `   💵 Puntata: <b>${stakeEur.toFixed(2)} €</b> → Vincita pot.: <b>${win} €</b>` +
                 reasonLine
             );
           });
@@ -452,7 +519,7 @@ export default {
           pool.matches.slice(0, 14).forEach((m) => {
             lines.push(
               `• [<code>${m.league}</code>] <b>${m.match}</b> (${m.match_date})\n` +
-                `  xG: <code>${m.xg}</code> | 1: ${m.prob_1}% · X: ${m.prob_x}% · 2: ${m.prob_2}% · O2.5: ${m.prob_over25}%`
+                `  xG: <code>${m.xg}</code> | 1: ${m.prob_1}% · X: ${m.prob_x}% · 2: ${m.prob_2}% · Over 2.5: ${m.prob_over25}%`
             );
           });
           reply = lines.join("\n");
@@ -466,19 +533,20 @@ export default {
           `💵 Profitto: <b>${stats.total_pnl_units >= 0 ? "+" : ""}${stats.total_pnl_units}u</b>\n` +
           `📈 Yield (ROI): <b>${stats.yield_pct >= 0 ? "+" : ""}${stats.yield_pct}%</b>\n` +
           `⚖️ CLV Medio: <b>${stats.avg_clv_pct >= 0 ? "+" : ""}${stats.avg_clv_pct}%</b>\n\n` +
-          `🌐 Dashboard: ${dashUrl}`;
+          `🌐 Storico Completo: ${dashUrl}`;
       } else if (cmd === "/bankroll") {
-        const amount = args[0] ? parseBudget(args[0], 500) : await getUserBudget(env, userId, 500);
+        const amount = parseStake(args[0], 200);
         const unit = (amount / 100).toFixed(2);
         reply =
-          `💼 <b>Gestione Bankroll (${amount.toFixed(0)} €)</b>\n\n` +
+          `💼 <b>Gestione Bankroll Totale (${amount.toFixed(0)} €)</b>\n` +
+          `<i>Ripartizione prudenziale consigliata su 100 unità:</i>\n\n` +
           `• 1.00u = <b>${unit} €</b>\n` +
-          `• Singola Core (2.0u) = <b>${(amount * 0.02).toFixed(2)} €</b>\n` +
-          `• Schedina SAFE (2.0u) = <b>${(amount * 0.02).toFixed(2)} €</b>\n` +
-          `• Schedina SMART (1.0u) = <b>${(amount * 0.01).toFixed(2)} €</b>\n` +
-          `• Schedina BOMBA (0.4u) = <b>${(amount * 0.004).toFixed(2)} €</b>\n` +
-          `• SUPERBOMBA 9 leg (0.2u) = <b>${(amount * 0.002).toFixed(2)} €</b>\n` +
-          `• JACKPOT 12 leg (0.1u) = <b>${(amount * 0.001).toFixed(2)} €</b>`;
+          `• 🎯 Singola Core (2.0u) = <b>${(amount * 0.02).toFixed(2)} €</b>\n` +
+          `• 🛡 Safe 2 leg (2.0u) = <b>${(amount * 0.02).toFixed(2)} €</b>\n` +
+          `• ⚡ Smart 4 leg (1.0u) = <b>${(amount * 0.01).toFixed(2)} €</b>\n` +
+          `• 💣 Bomba 6 leg (0.4u) = <b>${(amount * 0.004).toFixed(2)} €</b>\n` +
+          `• 🔥 SuperBomba 9 leg (0.2u) = <b>${(amount * 0.002).toFixed(2)} €</b>\n` +
+          `• 💎 Jackpot 12 leg (0.1u) = <b>${(amount * 0.001).toFixed(2)} €</b>`;
       } else {
         return new Response("OK", { status: 200 });
       }

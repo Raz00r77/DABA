@@ -52,6 +52,7 @@ class TestPortfolioAgentTelegram(unittest.TestCase):
         msg = format_pick_message(singles[0], report=report)
         self.assertIn("SINGOLA VALUE", msg)
         self.assertIn("Quota Min. ADM", msg)
+        self.assertIn("Giocata:", msg)
 
         recap = format_settlement_recap({"wins": 10, "losses": 5, "win_rate_pct": 66.7, "total_pnl_units": 5.4, "total_staked_units": 20.0, "yield_pct": 27.0, "avg_clv_pct": 2.4, "pending_picks": 1})
         self.assertIn("REPORT TRASPARENZA", recap)
