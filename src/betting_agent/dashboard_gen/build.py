@@ -66,6 +66,8 @@ def build_static_dashboard(
         "total_pnl_units": summary.get("total_pnl_units", 0.0),
         "yield_pct": summary.get("yield_pct", 0.0),
         "avg_clv_pct": summary.get("avg_clv_pct", 0.0),
+        "by_pick_type": summary.get("by_pick_type", {}),
+        "by_league": summary.get("by_league", {}),
         "equity_curve": equity,
         "recent_picks": recent_picks,
     }

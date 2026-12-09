@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-09 15:05 UTC",
+  "updated_at": "2026-12-09 15:53 UTC",
   "total_picks": 0,
   "settled_picks": 0,
   "pending_picks": 0,
@@ -10,6 +10,8 @@
   "total_pnl_units": 0,
   "yield_pct": 0.0,
   "avg_clv_pct": 0.0,
+  "by_pick_type": {},
+  "by_league": {},
   "equity_curve": [
     100.0
   ],

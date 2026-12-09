@@ -17,7 +17,7 @@ from betting_agent.backtest.simulator import run_walk_forward_backtest
 from betting_agent.backtest.tuner import tune_league_parameters
 from betting_agent.config import get_env_settings, get_leagues_config, get_strategy_config
 from betting_agent.dashboard_gen.build import build_static_dashboard
-from betting_agent.db.store import BettingStore, MatchRecord
+from betting_agent.db.store import BettingStore, MatchRecord, infer_season_code
 from betting_agent.ingestion.football_data import fetch_football_data_season
 from betting_agent.ingestion.odds_api import TheOddsApiClient
 from betting_agent.ingestion.proxy_xg import ProxyXGModel
@@ -143,7 +143,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                     m_id = store.upsert_match(
                         MatchRecord(
                             league_code=lg.code,
-                            season="live",
+                            season=infer_season_code(q.commence_time[:10]),
                             match_date=q.commence_time[:10],
                             home_team=q.home_team,
                             away_team=q.away_team,
@@ -190,7 +190,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             m["away_team"],
             match_league_code=str(m["league_code"]),
         )
-        store.save_prediction(m_id, pred, model_version="v1.8")
+        store.save_prediction(m_id, pred, model_version="v1.9")
         total_predictions += 1
 
         all_candidates.extend(
@@ -283,6 +283,20 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         if report.risk_flag == "REDUCE_STAKE":
             pick.stake_units = round(pick.stake_units * report.stake_multiplier, 2)
 
+        leg_payloads = [
+            {
+                "match_id": leg.match_id,
+                "market": leg.market,
+                "selection": leg.selection,
+                "odds": leg.odds,
+                "model_prob": leg.model_prob,
+            }
+            for leg in pick.legs
+        ]
+        if store.has_pending_pick(pick.pick_type, leg_payloads):
+            print(f"[SKIP DUP] Pending {pick.pick_type} already exists for {primary_leg.home_team} vs {primary_leg.away_team}")
+            continue
+
         pick_id = store.save_pick(
             pick_type=pick.pick_type,
             total_odds=pick.total_odds,
@@ -292,16 +306,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             stake_units=pick.stake_units,
             risk_flag=report.risk_flag,
             rationale=report.rationale_it,
-            legs=[
-                {
-                    "match_id": leg.match_id,
-                    "market": leg.market,
-                    "selection": leg.selection,
-                    "odds": leg.odds,
-                    "model_prob": leg.model_prob,
-                }
-                for leg in pick.legs
-            ],
+            legs=leg_payloads,
+            model_version="v1.9",
         )
         msg = format_pick_message(pick, report=report)
         print(f"[PICK #{pick_id}] {pick.pick_type} @ {pick.total_odds} (EV {pick.expected_value*100:+.1f}%)")
@@ -312,11 +318,35 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
 
 def cmd_settle(store: BettingStore, publish: bool = False) -> None:
+    env = get_env_settings()
+    pending_leagues = store.get_pending_pick_leagues()
+    if env.the_odds_api_key and pending_leagues:
+        odds_client = TheOddsApiClient(api_key=env.the_odds_api_key, store=store)
+        league_map = {lg.code: lg for lg in get_leagues_config(only_enabled=False)}
+        for lg_code in sorted(pending_leagues):
+            lg = league_map.get(lg_code)
+            if not lg or not lg.odds_api_key:
+                continue
+            try:
+                completed = odds_client.fetch_league_scores(lg.odds_api_key, lg_code, days_from=3)
+                for rec in completed:
+                    updated = store.update_match_result(
+                        rec.league_code,
+                        rec.match_date,
+                        rec.home_team,
+                        rec.away_team,
+                        int(rec.home_goals or 0),
+                        int(rec.away_goals or 0),
+                    )
+                    if updated == 0:
+                        store.upsert_match(rec)
+            except Exception as exc:
+                print(f"[WARN] Scores fetch failed for {lg_code}: {exc}")
+
     res = store.settle_pending_picks()
     summary = store.get_performance_summary()
-    print(f"[SETTLE] Won: {res['won']} | Lost: {res['lost']} | Yield: {summary['yield_pct']:+.2f}%")
+    print(f"[SETTLE] Won: {res['won']} | Lost: {res['lost']} | Yield: {summary['yield_pct']:+.2f}% | CLV: {summary['avg_clv_pct']:+.2f}%")
     if publish and (res["won"] > 0 or res["lost"] > 0):
-        env = get_env_settings()
         publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
         publisher.send_message(format_settlement_recap(summary), dashboard_url=env.dashboard_url)
 

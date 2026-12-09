@@ -130,6 +130,7 @@ class Pick(Base):
     status: Mapped[str] = mapped_column(String(16), default="PENDING", nullable=False)  # PENDING, WON, LOST, VOID
     pnl_units: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     clv_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    model_version: Mapped[str] = mapped_column(String(32), default="v1.9", nullable=False)
     telegram_message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     legs: Mapped[list["PickLeg"]] = relationship(back_populates="pick", cascade="all, delete-orphan")

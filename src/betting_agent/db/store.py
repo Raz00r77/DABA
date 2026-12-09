@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS picks (
     status TEXT NOT NULL DEFAULT 'PENDING',
     pnl_units REAL NOT NULL DEFAULT 0.0,
     clv_pct REAL,
+    model_version TEXT NOT NULL DEFAULT 'v1.9',
     telegram_message_id INTEGER
 );
 
@@ -234,6 +235,7 @@ POSTGRES_SCHEMA_STATEMENTS = [
         status TEXT NOT NULL DEFAULT 'PENDING',
         pnl_units DOUBLE PRECISION NOT NULL DEFAULT 0.0,
         clv_pct DOUBLE PRECISION,
+        model_version TEXT NOT NULL DEFAULT 'v1.9',
         telegram_message_id INTEGER
     )
     """,
@@ -277,6 +279,17 @@ POSTGRES_SCHEMA_STATEMENTS = [
     )
     """,
 ]
+
+
+def infer_season_code(match_date: str) -> str:
+    """Infer football season code (e.g. '2026-12-09' -> '2627', '2026-05-10' -> '2526')."""
+    try:
+        dt = datetime.strptime(str(match_date)[:10], "%Y-%m-%d")
+        start_yy = (dt.year % 100) if dt.month >= 7 else ((dt.year - 1) % 100)
+        end_yy = (start_yy + 1) % 100
+        return f"{start_yy:02d}{end_yy:02d}"
+    except ValueError:
+        return "2627"
 
 
 @dataclass
@@ -349,9 +362,13 @@ class BettingStore:
             with self.conn.cursor() as cur:
                 for stmt in POSTGRES_SCHEMA_STATEMENTS:
                     cur.execute(stmt)
+                cur.execute("ALTER TABLE picks ADD COLUMN IF NOT EXISTS model_version TEXT NOT NULL DEFAULT 'v1.9'")
             self.conn.commit()
         else:
             self.conn.executescript(SQLITE_SCHEMA_SQL)
+            cols = [r[1] for r in self.conn.execute("PRAGMA table_info(picks)").fetchall()]
+            if "model_version" not in cols:
+                self.conn.execute("ALTER TABLE picks ADD COLUMN model_version TEXT NOT NULL DEFAULT 'v1.9'")
             self.conn.commit()
 
     def close(self) -> None:
@@ -428,6 +445,59 @@ class BettingStore:
             (message_id, pick_id),
         )
         self.conn.commit()
+
+    def update_match_result(
+        self,
+        league_code: str,
+        match_date: str,
+        home_team: str,
+        away_team: str,
+        home_goals: int,
+        away_goals: int,
+    ) -> int:
+        """Update FINISHED score on any matching match row regardless of season ('live' or '2627')."""
+        cur = self._exec(
+            """
+            UPDATE matches
+            SET status = 'FINISHED', home_goals = ?, away_goals = ?
+            WHERE league_code = ? AND match_date = ? AND home_team = ? AND away_team = ?
+            """,
+            (int(home_goals), int(away_goals), league_code, match_date[:10], home_team, away_team),
+        )
+        self.conn.commit()
+        return cur.rowcount if hasattr(cur, "rowcount") else 0
+
+    def get_pending_pick_leagues(self) -> set[str]:
+        """Return league codes that currently have at least one PENDING pick."""
+        rows = self._exec(
+            """
+            SELECT DISTINCT m.league_code
+            FROM picks p
+            JOIN pick_legs pl ON pl.pick_id = p.id
+            JOIN matches m ON m.id = pl.match_id
+            WHERE p.status = 'PENDING'
+            """
+        ).fetchall()
+        return {str(r["league_code"]) for r in rows}
+
+    def has_pending_pick(self, pick_type: str, legs: list[dict[str, Any]]) -> bool:
+        """Prevent duplicate PENDING picks with identical type and (match_id, market, selection) legs."""
+        target_sig = sorted((int(l["match_id"]), str(l["market"]), str(l["selection"])) for l in legs)
+        rows = self._exec(
+            "SELECT id FROM picks WHERE status = 'PENDING' AND pick_type = ?",
+            (pick_type,),
+        ).fetchall()
+        for r in rows:
+            leg_rows = self._exec(
+                "SELECT match_id, market, selection FROM pick_legs WHERE pick_id = ?",
+                (r["id"],),
+            ).fetchall()
+            existing_sig = sorted(
+                (int(lr["match_id"]), str(lr["market"]), str(lr["selection"])) for lr in leg_rows
+            )
+            if existing_sig == target_sig:
+                return True
+        return False
 
     def get_matches(
         self,
@@ -593,13 +663,14 @@ class BettingStore:
         risk_flag: str,
         rationale: str,
         legs: list[dict[str, Any]],
+        model_version: str = "v1.9",
     ) -> int:
         cur = self._exec(
             """
             INSERT INTO picks (
                 created_at, pick_type, total_odds, min_acceptable_odds,
-                model_prob, expected_value, stake_units, risk_flag, rationale
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                model_prob, expected_value, stake_units, risk_flag, rationale, model_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING id
             """,
             (
@@ -612,6 +683,7 @@ class BettingStore:
                 stake_units,
                 risk_flag,
                 rationale,
+                model_version,
             ),
         )
         pick_id = int(cur.fetchone()["id"])
@@ -633,8 +705,61 @@ class BettingStore:
         self.conn.commit()
         return pick_id
 
+    def _closing_fair_prob_for_leg(self, leg: dict[str, Any]) -> float | None:
+        """Compute devigged closing fair probability from odds_snapshots (Pinnacle preferred) or match row."""
+        from betting_agent.models.devig import devig
+
+        m_id = int(leg["match_id"])
+        mkt = str(leg["market"]).upper()
+        sel = str(leg["selection"]).upper()
+
+        snaps = self._exec(
+            "SELECT bookmaker, selection, odds FROM odds_snapshots WHERE match_id = ? AND market = ? ORDER BY captured_at DESC, id DESC",
+            (m_id, mkt),
+        ).fetchall()
+
+        by_bookie: dict[str, dict[str, float]] = {}
+        for s in snaps:
+            bm = str(s["bookmaker"])
+            s_sel = str(s["selection"]).upper()
+            if bm not in by_bookie:
+                by_bookie[bm] = {}
+            if s_sel not in by_bookie[bm]:
+                by_bookie[bm][s_sel] = float(s["odds"])
+
+        if mkt == "1X2":
+            keys = ("HOME", "DRAW", "AWAY")
+            bm_order = ["pinnacle", "market_best"] + [b for b in by_bookie if b not in ("pinnacle", "market_best")]
+            for bm in bm_order:
+                q = by_bookie.get(bm, {})
+                if all(k in q and q[k] > 1.0 for k in keys):
+                    probs = devig([q["HOME"], q["DRAW"], q["AWAY"]], method="shin")
+                    return dict(zip(keys, probs)).get(sel)
+            # Fallback to match row
+            sh, sd, sa = leg.get("sharp_home") or leg.get("odds_home"), leg.get("sharp_draw") or leg.get("odds_draw"), leg.get("sharp_away") or leg.get("odds_away")
+            if sh and sd and sa and float(sh) > 1.0 and float(sd) > 1.0 and float(sa) > 1.0:
+                probs = devig([float(sh), float(sd), float(sa)], method="shin")
+                return dict(zip(keys, probs)).get(sel)
+
+        elif mkt == "TOTALS" and sel in ("OVER_2.5", "UNDER_2.5"):
+            keys = ("OVER_2.5", "UNDER_2.5")
+            bm_order = ["pinnacle", "market_best"] + [b for b in by_bookie if b not in ("pinnacle", "market_best")]
+            for bm in bm_order:
+                q = by_bookie.get(bm, {})
+                if all(k in q and q[k] > 1.0 for k in keys):
+                    probs = devig([q["OVER_2.5"], q["UNDER_2.5"]], method="shin")
+                    return dict(zip(keys, probs)).get(sel)
+            o25, u25 = leg.get("odds_over25"), leg.get("odds_under25")
+            if o25 and u25 and float(o25) > 1.0 and float(u25) > 1.0:
+                probs = devig([float(o25), float(u25)], method="shin")
+                return dict(zip(keys, probs)).get(sel)
+
+        return None
+
     def settle_pending_picks(self) -> dict[str, int]:
-        """Settle PENDING picks whose underlying matches have FINISHED."""
+        """Settle PENDING picks whose underlying matches have FINISHED and compute real CLV%."""
+        from betting_agent.models.devig import compute_clv_pct
+
         pending = self._exec(
             "SELECT * FROM picks WHERE status = 'PENDING'"
         ).fetchall()
@@ -644,7 +769,9 @@ class BettingStore:
         for pick in pending:
             legs = self._exec(
                 """
-                SELECT pl.*, m.status AS match_status, m.home_goals, m.away_goals
+                SELECT pl.*, m.status AS match_status, m.home_goals, m.away_goals,
+                       m.odds_home, m.odds_draw, m.odds_away, m.odds_over25, m.odds_under25,
+                       m.sharp_home, m.sharp_draw, m.sharp_away
                 FROM pick_legs pl
                 JOIN matches m ON m.id = pl.match_id
                 WHERE pl.pick_id = ?
@@ -655,20 +782,30 @@ class BettingStore:
                 continue
 
             all_won = True
+            combined_close_prob = 1.0
+            has_all_close_probs = True
+
             for leg in legs:
+                leg_d = dict(leg)
                 won = _evaluate_leg(
-                    leg["market"],
-                    leg["selection"],
-                    leg["home_goals"],
-                    leg["away_goals"],
+                    leg_d["market"],
+                    leg_d["selection"],
+                    leg_d["home_goals"],
+                    leg_d["away_goals"],
                 )
                 leg_status = "WON" if won else "LOST"
                 self._exec(
                     "UPDATE pick_legs SET status = ? WHERE id = ?",
-                    (leg_status, leg["id"]),
+                    (leg_status, leg_d["id"]),
                 )
                 if not won:
                     all_won = False
+
+                p_close = self._closing_fair_prob_for_leg(leg_d)
+                if p_close is not None and p_close > 0.0:
+                    combined_close_prob *= p_close
+                else:
+                    has_all_close_probs = False
 
             if all_won:
                 pnl = round(pick["stake_units"] * (pick["total_odds"] - 1.0), 4)
@@ -679,9 +816,15 @@ class BettingStore:
                 status = "LOST"
                 settled_lost += 1
 
+            clv_pct = (
+                compute_clv_pct(float(pick["total_odds"]), combined_close_prob)
+                if has_all_close_probs
+                else None
+            )
+
             self._exec(
-                "UPDATE picks SET status = ?, pnl_units = ? WHERE id = ?",
-                (status, pnl, pick["id"]),
+                "UPDATE picks SET status = ?, pnl_units = ?, clv_pct = ? WHERE id = ?",
+                (status, pnl, clv_pct, pick["id"]),
             )
         self.conn.commit()
         return {"won": settled_won, "lost": settled_lost}
@@ -700,6 +843,55 @@ class BettingStore:
         clvs = [p["clv_pct"] for p in settled if p["clv_pct"] is not None]
         avg_clv = (sum(clvs) / len(clvs)) if clvs else 0.0
 
+        # Breakdown by pick_type
+        by_pick_type: dict[str, dict[str, Any]] = {}
+        for p in settled:
+            pt = str(p.get("pick_type", "SINGLE"))
+            bucket = by_pick_type.setdefault(
+                pt, {"settled": 0, "wins": 0, "staked_units": 0.0, "pnl_units": 0.0, "yield_pct": 0.0}
+            )
+            bucket["settled"] += 1
+            if p["status"] == "WON":
+                bucket["wins"] += 1
+            bucket["staked_units"] += float(p["stake_units"])
+            bucket["pnl_units"] += float(p["pnl_units"])
+        for b in by_pick_type.values():
+            b["staked_units"] = round(b["staked_units"], 2)
+            b["pnl_units"] = round(b["pnl_units"], 2)
+            b["yield_pct"] = round((b["pnl_units"] / b["staked_units"] * 100.0) if b["staked_units"] > 0 else 0.0, 2)
+
+        # Breakdown by league (using primary leg league_code)
+        by_league: dict[str, dict[str, Any]] = {}
+        leg_rows = self._exec(
+            """
+            SELECT pl.pick_id, m.league_code
+            FROM pick_legs pl
+            JOIN matches m ON m.id = pl.match_id
+            """
+        ).fetchall()
+        pick_leagues: dict[int, set[str]] = {}
+        for lr in leg_rows:
+            pick_leagues.setdefault(int(lr["pick_id"]), set()).add(str(lr["league_code"]))
+
+        for p in settled:
+            lgs = pick_leagues.get(int(p["id"]), set())
+            if not lgs:
+                continue
+            share = 1.0 / len(lgs)
+            for lg in lgs:
+                bucket = by_league.setdefault(
+                    lg, {"settled": 0, "wins": 0, "staked_units": 0.0, "pnl_units": 0.0, "yield_pct": 0.0}
+                )
+                bucket["settled"] += 1
+                if p["status"] == "WON":
+                    bucket["wins"] += 1
+                bucket["staked_units"] += float(p["stake_units"]) * share
+                bucket["pnl_units"] += float(p["pnl_units"]) * share
+        for b in by_league.values():
+            b["staked_units"] = round(b["staked_units"], 2)
+            b["pnl_units"] = round(b["pnl_units"], 2)
+            b["yield_pct"] = round((b["pnl_units"] / b["staked_units"] * 100.0) if b["staked_units"] > 0 else 0.0, 2)
+
         return {
             "total_picks": len(picks),
             "settled_picks": len(settled),
@@ -711,6 +903,8 @@ class BettingStore:
             "total_pnl_units": round(total_pnl, 2),
             "yield_pct": round(yield_pct, 2),
             "avg_clv_pct": round(avg_clv, 2),
+            "by_pick_type": by_pick_type,
+            "by_league": by_league,
             "picks": picks,
         }
 

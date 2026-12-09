@@ -4,25 +4,25 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 
 ---
 
-## 1. Stato Attuale — `v1.3` (Multi-League, 1-Click UX & Value Radar)
+## 1. Stato Attuale — `v1.9` (Commercial Data Readiness & Multi-League)
 
 | Layer | Componente | Stato | Note Operative |
 | :--- | :--- | :--- | :--- |
-| **Database** | Neon PostgreSQL (`psycopg` + HTTP SQL API) | ✅ Attivo | 9 tabelle + persistenza budget personale in `users` |
-| **Campionati & Coppe** | Serie A (`I1`), Serie B (`I2`), Premier (`E0`), Bundesliga (`D1`), `UCL`, `UEL` | ✅ Attivo | Coppe interrogabili solo Mar–Gio (`midweek_only`) con predittore cross-lega |
-| **Ingestion** | Football-Data + Understat + **Proxy-xG** | ✅ Attivo | Storico multi-lega + xG sintetico Ridge su Serie B |
-| **Live Feeds** | The Odds API + API-Football + Open-Meteo + RSS | ✅ Attivo | Budget guard integrato (`500/mese` Odds API, `100/die` API-Football) |
-| **Motore ML/Stat** | Dixon-Coles (time-decay + xG) + Elo + Shin Devig + `tuner.py` | ✅ Attivo | Override per lega in `strategy.yaml` + `betting-agent tune` |
-| **Radar & AI Agent** | Value & Trap Radar + Gemini 2.5 Flash (1 batch call) | ✅ Attivo | Micro-giustificazioni (`reason`) + Sharp Value / Trap Alert / xG Luck |
-| **Bot & Dashboard** | Cloudflare Worker 1-click + GitHub Pages (`docs/`) | ✅ Attivo | `/schedina` estendibile fino a 10 leg, `/setbudget`, `/radar`; dashboard solo Trasparenza |
+| **Database** | Neon PostgreSQL (`psycopg` + HTTP SQL API) | ✅ Attivo | 10 tabelle (`matches`, `odds_snapshots`, `predictions`, `picks` con `model_version`, `pick_legs`, `users`, `ask_usage`, ecc.) |
+| **Campionati & Coppe** | Serie A (`I1`), Serie B (`I2`), Premier (`E0`), Bundesliga (`D1`), `UCL`, `UEL` | ✅ Attivo | Stagione `2627` allineata; Coppe interrogabili Mar–Gio con predittore cross-lega |
+| **Ingestion & Scores** | Football-Data + Understat + **Proxy-xG** + Odds API `/scores` | ✅ Attivo | Chiusura risultati automatica anche per `UCL`/`UEL` + snapshot quote per bookmaker |
+| **Motore ML/Stat** | Dixon-Coles + Elo + Shin Devig + `tuner.py` + CLV Reale | ✅ Attivo | `clv_pct` calcolato automaticamente alla chiusura rispetto a Pinnacle/mercato |
+| **Radar & AI Agent** | Value & Trap Radar + `gemini-3.5-flash-lite` | ✅ Attivo | Tag operativi batch, `/ask` RAG (cap 5/utente, 50/gruppo), Post-Mortem Lunedì, Audit Mensile |
+| **Bot, Canale & Sicurezza** | Cloudflare Worker (Safe Score `9/10`) + GitHub Pages | ✅ Attivo | Secret Token webhook, whitelist `ALLOWED_CHAT_IDS`, `escapeHtml()`, `publish-pinned`, `NO-BET ALERT` |
 
 ---
 
 ## 2. Parametri di Tuning & KPI Target
 
-### 2.1 Obiettivi Statistici di Riferimento
+### 2.1 Obiettivi Statistici di Riferimento (Prerequisiti Commerciali)
+- **Campione Certificato**: `>= 300` pick chiuse tracciate con `model_version`, `clv_pct` e assenza di duplicati
 - **CLV Medio (Closing Line Value)**: `> +1.5%` (indicatore primario di vantaggio reale sul mercato)
-- **Yield (ROI sul turnover)**: `+3.0% / +7.0%` su campione `>= 300` singole
+- **Yield (ROI sul turnover)**: `+3.0% / +7.0%`
 - **Max Drawdown**: `< 15%` sul bankroll (base `100u`)
 - **Calibrazione 1X2**: riduzione progressiva di `Brier Score` e `Log-Loss` rispetto alle quote di apertura
 
@@ -47,23 +47,24 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 ### `v1.2` — Feature Contestuali Avanzate & CLV Tracking Reale
 - [ ] **Feature italiane/estere**: giorni di riposo post-Coppe, distanza trasferta, pressione classifica ultime 10 giornate.
 - [ ] **Modello LightGBM Contestuale**: stacking `Dixon-Coles + LightGBM` su feature storiche.
-- [ ] **Auto-Snapshot Closing Line (`T-10m`)**: calcolo automatico `clv_pct` post-chiusura in `settlement.yml`.
+- [x] **CLV Tracking Reale (`clv_pct`)**: calcolo automatico alla chiusura in `settle_pending_picks` contro `odds_snapshots` (Pinnacle devigged).
 - [ ] **Lineup Check (`T-65m`)**: verifica formazioni ufficiali via API-Football prima del calcio d'inizio.
 
-### `v1.3` — UX Bot 1-Click, Micro-Giustificazioni & Value Radar
-- [x] **Micro-giustificazioni (`reason`)** in `weekly_pool.json` (1 sola chiamata batch Gemini + fallback Python).
-- [x] **Catena eventi estendibile** (`ranked_candidates` fino a 10 eventi, `/schedina 200 8`, bottone `➕ Aggiungi evento`).
-- [x] **Bottoni inline 1-click** (`Safe`, `Smart`, `Bomba`, budget rapidi) + **`/setbudget`** persistito su Neon `users`.
-- [x] **Value & Trap Radar (`/radar`)**: Sharp Money vs Soft Odds, Trap Alert sulle favorite senza xG e Indice xG Luck / Regressione.
-- [x] **Dashboard semplificata** a sola Trasparenza (`docs/index.html` con SVG Equity Curve) e bottone canale `"📊 Statistiche & Storico Live"`.
+### `v1.3` – `v1.8` — UX Bot 1-Click, Radar, `/ask` RAG, Tag AI & Sicurezza
+- [x] **Micro-giustificazioni (`reason`) + Tag Operativi (`TURNOVER_ALERT`, `WEATHER_UNDER`, `SHARP_CONFIRMED`)** in `weekly_pool.json`.
+- [x] **Catena eventi estendibile** fino a 15 leg + profili `Safe`, `Smart`, `Bomba`, `SuperBomba (9)`, `Jackpot (12)`.
+- [x] **Bottoni inline 1-click** (`1€ · 2€ · 5€ · 10€`) + **`/setbudget`** su Neon + **`/radar`** + **`/ask`** con cap giornaliero (`5/utente`, `50/gruppo`).
+- [x] **Rubrica Radar Settimanale**, **`NO-BET ALERT`** silenziosi, **`publish-pinned`**, **Post-Mortem Lunedì** e **Audit Matematico Mensile**.
+- [x] **Security Hardening (`Safe Score 9/10`)**: `X-Telegram-Bot-Api-Secret-Token`, `ALLOWED_CHAT_IDS`, `escapeHtml()`.
 
-### `v1.4` — Espansione Campionati & Coppe Europee
-- [x] Attivazione **Premier League (`E0`)** e **Bundesliga (`D1`)** in `config/leagues.yaml`.
-- [x] Supporto **Champions League (`UCL`)** ed **Europa League (`UEL`)** con predittore cross-lega e fetch quote solo Mar–Gio (`midweek_only`).
-- [ ] Attivazione futura `SP1` (La Liga) e `F1` (Ligue 1).
+### `v1.9` — Commercial Data Readiness (Fondamenta Storico Certificato)
+- [x] Allineamento codice stagione **`2627`** e chiusura risultati **Coppe (`UCL`/`UEL`)** via `/scores`.
+- [x] **Anti-duplicazione `picks`** (`has_pending_pick`) tra run di Gio/Ven e Sab/Dom.
+- [x] **`model_version` su `picks`** + breakdown **`by_pick_type` e `by_league`** in `stats.json`.
 
-### `v2.0` — Gestione Accessi Free / VIP
-- [ ] Tier `FREE` vs `VIP` in `users` e link di invito monouso automatici per canale VIP.
+### `v2.0` — Apertura al Pubblico & Tier Free / VIP (Prossimo Milestone)
+- [ ] Rotazione completa chiavi API/DB prima del lancio pubblico.
+- [ ] Separazione accesso dati VIP (rimozione JSON pubblici o feed privato firmato) e link invito monouso per canale VIP.
 
 ---
 
@@ -73,11 +74,7 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | :--- | :--- | :--- | :--- |
 | 2026-12-09 | `v1.0` | Setup completo serverless (Neon + GitHub Actions + Cloudflare Worker + GitHub Pages + `weekly_pool.json`) | ✅ Online e verificato |
 | 2026-12-09 | `v1.1–v1.4` | Espansione `E0`/`D1`/`UCL`/`UEL`, `betting-agent tune`, batch `reason`, `/radar`, UX bot 1-click, `/setbudget` su Neon, dashboard SVG | ✅ Test suite OK & Worker aggiornato |
-| 2026-12-09 | `v1.4.1` | Aggiunti profili high-multiplier `superbomba` (9 leg, 0.2u) e `jackpot` (12 leg, 0.1u) + catena bot estendibile fino a 15 leg | ✅ Test suite OK & Worker aggiornato |
-| 2026-12-09 | `v1.4.2` | Fix puntata diretta in € (`/schedina`, bottoni `1€ · 2€ · 5€ · 10€`), `/help` dettagliato e verbalizzazione chiara delle giocate (`Esito Finale`, `Doppia Chance`, `Over/Under`, `GOL/NO GOL`) | ✅ Test suite OK & Worker aggiornato |
-| 2026-12-09 | `v1.5` | Tag operativi AI (`TURNOVER_ALERT`, `WEATHER_UNDER`, `SHARP_CONFIRMED`) integrati in `weekly_builder`, Post-Mortem Settimanale (Lunedì, 1 call AI) e Audit Matematico Mensile (0 AI calls) in `weekly_audit.yml` | ✅ Test suite OK & Workflow attivo |
-| 2026-12-09 | `v1.6` | Rubrica Radar Settimanale sul canale (`--publish-radar` Gio/Ven), avvisi silenziosi `NO-BET ALERT` e comando `publish-pinned` con `pinChatMessage` | ✅ Test suite OK & Push main |
-| 2026-12-09 | `v1.6.1` | Security Hardening (Safe Score 9/10): `X-Telegram-Bot-Api-Secret-Token`, whitelist `ALLOWED_CHAT_IDS` e `escapeHtml()` nel Worker + messaggio fissato attivo | ✅ Test suite OK & Worker protetto |
-| 2026-12-09 | `v1.7` | Comando `/ask <domanda>` (JSON-Grounded RAG su `rag_context.json`, `weekly_pool.json` e `stats.json` via Gemini 2.5 Flash) + `setMyCommands` aggiornato | ✅ Test suite OK & Worker aggiornato |
-| 2026-12-09 | `v1.7.1` | Aggiornato modello Gemini a `gemini-3.5-flash-lite` (fix HTTP 404 su `gemini-2.5-flash`) su Worker e pipeline Python | ✅ Verificato HTTP 200 & Worker ridistribuito |
-| 2026-12-09 | `v1.8` | Cap giornaliero `/ask` su Neon (`ask_usage`: 5/utente, 50/gruppo con contatore residuo) + popolamento automatico `odds_snapshots` e `predictions` in `run-analysis` | ✅ Test suite OK, Tabella Neon & Worker attivi |
+| 2026-12-09 | `v1.4.1–v1.4.2` | Profili `superbomba` (9) e `jackpot` (12), puntata diretta `1€–10€`, `/help` verbose e giocate umanizzate | ✅ Test suite OK & Worker aggiornato |
+| 2026-12-09 | `v1.5–v1.6.1` | Tag AI in `weekly_builder`, Post-Mortem Lunedì, Audit Mensile, Radar canale, `NO-BET ALERT`, `publish-pinned`, Security Hardening (`9/10`) | ✅ Test suite OK & Worker protetto |
+| 2026-12-09 | `v1.7–v1.8` | `/ask` RAG su `rag_context.json` con `gemini-3.5-flash-lite`, cap giornalieri `ask_usage` su Neon (`5/50`), popolamento `odds_snapshots` & `predictions` | ✅ Test suite OK & Tabella Neon attiva |
+| 2026-12-09 | `v1.9` | Commercial Data Readiness: stagione `2627`, settlement `/scores` (Coppe), anti-duplicazione `picks`, CLV reale automatico, `model_version` & breakdown per lega/tipo | ✅ Test suite OK & Neon migrato |
