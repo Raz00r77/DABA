@@ -376,12 +376,12 @@ function slipKeyboard(mode, stakeEur, legsCount, maxLegs, leagueFilter = "ALL") 
     { text: "10€", callback_data: `slip:${mode}:10:${lTag}:${lf}` },
   ]);
   rows.push([
-    { text: "🛡 Conservativo", callback_data: `prof:conservativo:${s}:${lf}` },
-    { text: "⚖️ Equilibrato", callback_data: `prof:equilibrato:${s}:${lf}` },
+    { text: "🛡 Conservativo", callback_data: `prof:conservativo:${s}:${lf}:0` },
+    { text: "⚖️ Equilibrato", callback_data: `prof:equilibrato:${s}:${lf}:0` },
   ]);
   rows.push([
-    { text: "🔥 Aggressivo", callback_data: `prof:aggressivo:${s}:${lf}` },
-    { text: "💣 Bomba (Cut)", callback_data: `prof:bomba:${s}:${lf}` },
+    { text: "🔥 Aggressivo", callback_data: `prof:aggressivo:${s}:${lf}:0` },
+    { text: "💣 Bomba (Cut)", callback_data: `prof:bomba:${s}:${lf}:0` },
   ]);
   return { inline_keyboard: rows };
 }
@@ -406,33 +406,40 @@ function getProfileCuts(pool, profKey) {
   const cfg = pool.profiles_config && pool.profiles_config[profKey];
   if (cfg) return cfg;
   const fallback = {
-    conservativo: { min_odds: 1.18, max_odds: 1.50, min_ev: 0.025, min_prob: 0.62, min_legs: 1, max_legs: 2, max_stake_pct: 0.020, require_calibrated_league: false },
-    equilibrato: { min_odds: 1.45, max_odds: 2.20, min_ev: 0.020, min_prob: 0.45, min_legs: 2, max_legs: 4, max_stake_pct: 0.015, require_calibrated_league: false },
-    aggressivo: { min_odds: 2.00, max_odds: 3.50, min_ev: 0.035, min_prob: 0.28, min_legs: 1, max_legs: 4, max_stake_pct: 0.008, require_calibrated_league: false },
-    bomba: { min_odds: 3.00, max_odds: 5.00, min_ev: 0.050, min_prob: 0.18, min_legs: 3, max_legs: 6, max_stake_pct: 0.004, require_calibrated_league: true },
+    conservativo: { min_odds: 1.18, max_odds: 1.50, min_ev: 0.005, min_prob: 0.62, min_legs: 1, max_legs: 3, max_stake_pct: 0.020, require_calibrated_league: false },
+    equilibrato: { min_odds: 1.45, max_odds: 2.20, min_ev: 0.010, min_prob: 0.45, min_legs: 1, max_legs: 4, max_stake_pct: 0.015, require_calibrated_league: false },
+    aggressivo: { min_odds: 2.00, max_odds: 3.50, min_ev: 0.025, min_prob: 0.28, min_legs: 1, max_legs: 4, max_stake_pct: 0.008, require_calibrated_league: false },
+    bomba: { min_odds: 3.00, max_odds: 5.00, min_ev: 0.035, min_prob: 0.18, min_legs: 1, max_legs: 6, max_stake_pct: 0.004, require_calibrated_league: true },
   };
   return fallback[profKey] || fallback.conservativo;
 }
 
-function resolveStrictProfileSlip(pool, profKey, leagueFilter = "ALL") {
+function resolveStrictProfileSlip(pool, profKey, leagueFilter = "ALL", customLegs = 0) {
   const todayRome = getRomeDateStr();
   const lf = String(leagueFilter || "ALL").toUpperCase();
   const cuts = getProfileCuts(pool, profKey);
 
-  if (lf === "ALL") {
-    const prebuilt = pool.profile_slips && pool.profile_slips[profKey];
-    if (prebuilt && Array.isArray(prebuilt.legs) && prebuilt.legs.length >= cuts.min_legs && prebuilt.legs.every((l) => isFutureMatch(l, todayRome))) {
-      return prebuilt;
-    }
-  }
-
-  const poolLegs = ((pool.profile_singles && pool.profile_singles[profKey]) || []).filter(
+  // Strictly qualified events for this profile only (zero cross-profile fallback)
+  let poolLegs = ((pool.profile_singles && pool.profile_singles[profKey]) || []).filter(
     (l) => isFutureMatch(l, todayRome) && matchesLeagueFilter(l, lf)
   );
-  if (poolLegs.length < cuts.min_legs) {
-    return null;
+  if (!poolLegs.length && lf === "ALL") {
+    const prebuilt = pool.profile_slips && pool.profile_slips[profKey];
+    if (prebuilt && Array.isArray(prebuilt.legs)) {
+      poolLegs = prebuilt.legs.filter((l) => isFutureMatch(l, todayRome));
+    }
   }
-  const legs = poolLegs.slice(0, cuts.max_legs);
+  const maxAvail = poolLegs.length;
+  if (maxAvail < cuts.min_legs) {
+    return { slip: null, legsCount: 0, maxAvail };
+  }
+
+  const defaultN = Math.min(cuts.max_legs, maxAvail);
+  const targetN = customLegs > 0
+    ? Math.max(cuts.min_legs, Math.min(maxAvail, customLegs))
+    : defaultN;
+  const legs = poolLegs.slice(0, targetN);
+
   let totOdds = 1.0;
   let totProb = 1.0;
   for (const l of legs) {
@@ -445,52 +452,76 @@ function resolveStrictProfileSlip(pool, profKey, leagueFilter = "ALL") {
   const minOdds = totProb > 0 ? Number((1.0 / totProb).toFixed(2)) : 999.0;
   const meta = STRICT_PROFILE_META[profKey] || { label: profKey.toUpperCase() };
   return {
-    profile_key: profKey,
-    profile: meta.label,
-    mode: "profilo",
-    cuts,
-    legs_count: legs.length,
-    total_odds: totOdds,
-    min_acceptable_odds: minOdds,
-    combined_prob: totProb,
-    expected_value: ev,
-    recommended_stake_pct: cuts.max_stake_pct,
-    recommended_stake_units: Number((cuts.max_stake_pct * 100.0).toFixed(2)),
-    legs,
+    slip: {
+      profile_key: profKey,
+      profile: meta.label,
+      mode: "profilo",
+      cuts,
+      legs_count: legs.length,
+      total_odds: totOdds,
+      min_acceptable_odds: minOdds,
+      combined_prob: totProb,
+      expected_value: ev,
+      recommended_stake_pct: cuts.max_stake_pct,
+      recommended_stake_units: Number((cuts.max_stake_pct * 100.0).toFixed(2)),
+      legs,
+    },
+    legsCount: legs.length,
+    maxAvail,
   };
 }
 
-function strictProfileKeyboard(profKey, stakeEur, leagueFilter = "ALL") {
+function strictProfileKeyboard(profKey, stakeEur, leagueFilter = "ALL", legsCount = 0, maxAvail = 0) {
   const s = Number(stakeEur);
   const lf = String(leagueFilter || "ALL").toUpperCase();
+  const lTag = legsCount > 0 ? legsCount : 0;
   const pBtn = (k) => {
     const m = STRICT_PROFILE_META[k];
-    return { text: profKey === k ? `✓ ${m.icon} ${m.short}` : `${m.icon} ${m.short}`, callback_data: `prof:${k}:${s}:${lf}` };
+    return { text: profKey === k ? `✓ ${m.icon} ${m.short}` : `${m.icon} ${m.short}`, callback_data: `prof:${k}:${s}:${lf}:0` };
   };
   const lgBtn = (code, label) => ({
     text: lf === code ? `✓ ${label}` : label,
-    callback_data: `prof:${profKey}:${s}:${code}`,
+    callback_data: `prof:${profKey}:${s}:${code}:0`,
   });
-  return {
-    inline_keyboard: [
-      [pBtn("conservativo"), pBtn("equilibrato")],
-      [pBtn("aggressivo"), pBtn("bomba")],
-      [lgBtn("ALL", "🌍 Tutti"), lgBtn("IT", "🇮🇹 Italia"), lgBtn("EU", "🇪🇺 Esteri"), lgBtn("CUPS", "🏆 Coppe")],
-      [
-        { text: "1€", callback_data: `prof:${profKey}:1:${lf}` },
-        { text: "2€", callback_data: `prof:${profKey}:2:${lf}` },
-        { text: "5€", callback_data: `prof:${profKey}:5:${lf}` },
-        { text: "10€", callback_data: `prof:${profKey}:10:${lf}` },
-      ],
-      [{ text: "🔀 Torna a Modalità Mix", callback_data: `slip:smart:${s}:0:${lf}` }],
-    ],
-  };
+  const rows = [
+    [pBtn("conservativo"), pBtn("equilibrato")],
+    [pBtn("aggressivo"), pBtn("bomba")],
+  ];
+
+  const adjustRow = [];
+  if (legsCount > 1) {
+    const prevN = legsCount - 1;
+    adjustRow.push({ text: `➖ Rimuovi evento (${prevN})`, callback_data: `prof:${profKey}:${s}:${lf}:${prevN}` });
+  }
+  if (legsCount > 0 && legsCount < Math.min(15, maxAvail)) {
+    const nextN = legsCount + 1;
+    adjustRow.push({ text: `➕ Aggiungi evento (${nextN})`, callback_data: `prof:${profKey}:${s}:${lf}:${nextN}` });
+  }
+  if (adjustRow.length) {
+    rows.push(adjustRow);
+  }
+
+  rows.push([
+    lgBtn("ALL", "🌍 Tutti"),
+    lgBtn("IT", "🇮🇹 Italia"),
+    lgBtn("EU", "🇪🇺 Esteri"),
+    lgBtn("CUPS", "🏆 Coppe"),
+  ]);
+  rows.push([
+    { text: "1€", callback_data: `prof:${profKey}:1:${lf}:${lTag}` },
+    { text: "2€", callback_data: `prof:${profKey}:2:${lf}:${lTag}` },
+    { text: "5€", callback_data: `prof:${profKey}:5:${lf}:${lTag}` },
+    { text: "10€", callback_data: `prof:${profKey}:10:${lf}:${lTag}` },
+  ]);
+  rows.push([{ text: "🔀 Torna a Modalità Mix", callback_data: `slip:smart:${s}:0:${lf}` }]);
+  return { inline_keyboard: rows };
 }
 
-function formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter = "ALL") {
+function formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter = "ALL", customLegs = 0) {
   const cuts = getProfileCuts(pool, profKey);
   const meta = STRICT_PROFILE_META[profKey] || { icon: "🎯", label: profKey.toUpperCase() };
-  const slip = resolveStrictProfileSlip(pool, profKey, leagueFilter);
+  const resolved = resolveStrictProfileSlip(pool, profKey, leagueFilter, customLegs);
+  const slip = resolved.slip;
   const cutLine =
     `📏 <b>Cut Profilo:</b> Quota <b>${Number(cuts.min_odds).toFixed(2)}–${Number(cuts.max_odds).toFixed(2)}</b> · ` +
     `EV ≥ <b>+${(Number(cuts.min_ev) * 100).toFixed(1)}%</b> · ` +
@@ -499,23 +530,27 @@ function formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter = "ALL") 
 
   if (!slip) {
     const lfTxt = leagueFilter === "ALL" ? "Tutti i campionati" : humanizeLeague(leagueFilter);
-    return (
-      `${meta.icon} <b>PROFILO RIGIDO — ${escapeHtml(meta.label)}</b>\n` +
-      `${cutLine}\n\n` +
-      `🚫 <b>Nessuna schedina qualificata</b> per il filtro <b>${escapeHtml(lfTxt)}</b>.\n` +
-      `<i>Nessun evento futuro soddisfa contemporaneamente tutti i cut richiesti (minimo ${cuts.min_legs} leg). ` +
-      `Per disciplina quantitativa non viene applicato alcun fallback su altri profili.</i>` +
-      DISCLAIMER
-    );
+    return {
+      text:
+        `${meta.icon} <b>PROFILO RIGIDO — ${escapeHtml(meta.label)}</b>\n` +
+        `${cutLine}\n\n` +
+        `🚫 <b>Nessuna schedina qualificata</b> per il filtro <b>${escapeHtml(lfTxt)}</b>.\n` +
+        `<i>Nessun evento futuro soddisfa contemporaneamente tutti i cut richiesti (minimo ${cuts.min_legs} leg). ` +
+        `Per disciplina quantitativa non viene applicato alcun fallback su altri profili.</i>` +
+        DISCLAIMER,
+      legsCount: 0,
+      maxAvail: 0,
+    };
   }
 
   const stake = Number(stakeEur);
   const potentialWin = (stake * Number(slip.total_odds)).toFixed(2);
   const netProfit = (stake * (Number(slip.total_odds) - 1)).toFixed(2);
+  const availTxt = resolved.maxAvail > slip.legs_count ? ` (su ${resolved.maxAvail} qualificati)` : "";
   const lines = [
     `${meta.icon} <b>PROFILO RIGIDO — ${escapeHtml(meta.label)}</b>`,
     cutLine,
-    `📌 <b>${slip.legs_count} eventi qualificati</b> (solo gare future, nessun mix fuori soglia)`,
+    `📌 <b>${slip.legs_count} eventi selezionati${availTxt}</b> (solo gare future entro i cut)`,
     "",
   ];
   slip.legs.forEach((leg, i) => {
@@ -537,7 +572,11 @@ function formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter = "ALL") 
   lines.push(`💰 <b>Quota Totale: ${Number(slip.total_odds).toFixed(2)}</b>`);
   lines.push(`💵 <b>Con ${stake.toFixed(2)} € puoi vincere ${potentialWin} €</b> (+${netProfit} € netti)`);
   lines.push(`🎯 Prob. combinata: <b>${(Number(slip.combined_prob) * 100).toFixed(1)}%</b> | Cap stake consigliato: <b>${(Number(cuts.max_stake_pct) * 100).toFixed(2)}%</b> bankroll`);
-  return lines.join("\n") + DISCLAIMER;
+  return {
+    text: lines.join("\n") + DISCLAIMER,
+    legsCount: resolved.legsCount,
+    maxAvail: resolved.maxAvail,
+  };
 }
 
 function formatSlip(slip, stakeEur) {
@@ -863,10 +902,10 @@ function formatHelp(savedStake) {
     "💡 Sotto ogni schedina trovi i pulsanti <b>➖ Rimuovi</b> / <b>➕ Aggiungi</b> evento, il filtro campionato (<b>🌍 Tutti · 🇮🇹 Italia · 🇪🇺 Esteri · 🏆 Coppe</b>) e la puntata rapida (<b>1€ · 2€ · 5€ · 10€</b>).\n\n" +
     "⚙️ <b>2. MODALITÀ MIX vs 4 PROFILI RIGIDI (CON CUT SOGLIE)</b>\n" +
     "• 🔀 <b>Mix (default)</b>: <code>/schedina</code>, <code>safe</code>, <code>smart</code>, <code>superbomba</code>, <code>jackpot</code>.\n" +
-    "• 🛡 <b>Conservativo</b>: <code>/schedina conservativo</code> (quota 1.18–1.50 · EV ≥ +2.5% · 1–2 leg)\n" +
-    "• ⚖️ <b>Equilibrato</b>: <code>/schedina equilibrato</code> (quota 1.45–2.20 · EV ≥ +2.0% · 2–4 leg)\n" +
-    "• 🔥 <b>Aggressivo</b>: <code>/schedina aggressivo</code> (quota 2.00–3.50 · EV ≥ +3.5% · 1–4 leg)\n" +
-    "• 💣 <b>Bomba</b>: <code>/schedina bomba</code> (quota 3.00–5.00 · EV ≥ +5.0% · solo leghe calibrate)\n\n" +
+    "• 🛡 <b>Conservativo</b>: <code>/schedina conservativo</code> (quota 1.18–1.50 · EV ≥ +0.5% · 1–3 leg)\n" +
+    "• ⚖️ <b>Equilibrato</b>: <code>/schedina equilibrato</code> (quota 1.45–2.20 · EV ≥ +1.0% · 1–4 leg)\n" +
+    "• 🔥 <b>Aggressivo</b>: <code>/schedina aggressivo</code> (quota 2.00–3.50 · EV ≥ +2.5% · 1–4 leg)\n" +
+    "• 💣 <b>Bomba</b>: <code>/schedina bomba</code> (quota 3.00–5.00 · EV ≥ +3.5% · solo leghe calibrate)\n\n" +
     "📌 <b>3. ALTRI COMANDI UTILI</b>\n" +
     "• <code>/match Milan conservativo</code> — <b>Miglior giocata per singola partita</b> secondo i cut del profilo (o <code>/match Milan</code> per reparti, tiratori e arbitro).\n" +
     "• <code>/singole conservativo</code> — Migliori <b>Singole +EV</b> filtrate rigorosamente per profilo (o <code>/singole 10</code> in modalità Mix).\n" +
@@ -1141,18 +1180,20 @@ export default {
           }
         } catch {}
       } else if (data.startsWith("prof:") && chatId && msgId) {
-        const [, profKeyRaw, stakeStr, lfRaw] = data.split(":");
+        const [, profKeyRaw, stakeStr, lfRaw, legsStr] = data.split(":");
         const profKey = normalizeStrictProfile(profKeyRaw) || "conservativo";
         const stakeEur = parseStake(stakeStr, 5);
         const leagueFilter = lfRaw || "ALL";
+        const customLegs = parseInt(legsStr || "0", 10) || 0;
         try {
           const pool = await fetchJson(weeklyUrl);
+          const rendered = formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter, customLegs);
           await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
             chat_id: chatId,
             message_id: msgId,
-            text: formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter),
+            text: rendered.text,
             parse_mode: "HTML",
-            reply_markup: strictProfileKeyboard(profKey, stakeEur, leagueFilter),
+            reply_markup: strictProfileKeyboard(profKey, stakeEur, leagueFilter, rendered.legsCount, rendered.maxAvail),
           });
         } catch {}
       } else if (data.startsWith("prop:") && chatId && msgId) {
@@ -1286,8 +1327,9 @@ export default {
 
         const pool = await fetchJson(weeklyUrl);
         if (strictProfile && !forceMix) {
-          reply = formatStrictProfileSlip(pool, strictProfile, stakeEur, leagueFilter);
-          replyMarkup = strictProfileKeyboard(strictProfile, stakeEur, leagueFilter);
+          const rendered = formatStrictProfileSlip(pool, strictProfile, stakeEur, leagueFilter, customLegs);
+          reply = rendered.text;
+          replyMarkup = strictProfileKeyboard(strictProfile, stakeEur, leagueFilter, rendered.legsCount, rendered.maxAvail);
         } else {
           const resolved = resolveSlip(pool, mode, customLegs, leagueFilter);
           if (!resolved) {

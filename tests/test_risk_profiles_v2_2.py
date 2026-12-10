@@ -5,7 +5,8 @@ from __future__ import annotations
 import unittest
 
 from betting_agent.config import get_strategy_config
-from betting_agent.strategy.portfolio import BetCandidate
+from betting_agent.models.predictor import MatchPrediction
+from betting_agent.strategy.portfolio import BetCandidate, extract_candidates
 from betting_agent.strategy.profiles import (
     build_strict_profile_slip,
     filter_candidates_by_profile,
@@ -64,13 +65,54 @@ class TestRiskProfilesV22(unittest.TestCase):
         cands = [
             _cand(1, "I1", "Inter", "Empoli", "DOUBLE_CHANCE", "1X", 1.35, 0.78, 0.053),
             _cand(2, "I1", "Milan", "Lecce", "1X2", "HOME", 1.55, 0.70, 0.085),  # odds > 1.50 -> rejected
-            _cand(3, "I1", "Napoli", "Monza", "DOUBLE_CHANCE", "1X", 1.30, 0.78, 0.014),  # ev < 0.025 -> rejected
+            _cand(3, "I1", "Napoli", "Monza", "DOUBLE_CHANCE", "1X", 1.30, 0.78, 0.002),  # ev < 0.005 -> rejected
             _cand(4, "I1", "Roma", "Como", "DOUBLE_CHANCE", "1X", 1.40, 0.76, 0.064),  # tagged TURNOVER_ALERT -> rejected
         ]
         tags_map = {"4:DOUBLE_CHANCE:1X": ["TURNOVER_ALERT"]}
         res = filter_candidates_by_profile(cands, "conservativo", cfg=self.cfg, tags_map=tags_map)
         self.assertEqual(len(res), 1)
         self.assertEqual(res[0].match_id, 1)
+
+    def test_extract_candidates_derives_over15_under35_and_multigol(self) -> None:
+        match_row = {
+            "id": 42,
+            "league_code": "I1",
+            "match_date": "2099-05-10",
+            "home_team": "Inter",
+            "away_team": "Bologna",
+            "odds_home": 1.70,
+            "odds_draw": 3.70,
+            "odds_away": 5.00,
+            "odds_over25": 1.90,
+            "odds_under25": 1.90,
+        }
+        pred = MatchPrediction(
+            home_team="Inter",
+            away_team="Bologna",
+            expected_home_goals=1.75,
+            expected_away_goals=0.95,
+            prob_home=0.58,
+            prob_draw=0.24,
+            prob_away=0.18,
+            prob_1x=0.82,
+            prob_x2=0.42,
+            prob_12=0.76,
+            prob_over15=0.79,
+            prob_over25=0.52,
+            prob_under25=0.48,
+            prob_under35=0.74,
+            prob_btts_yes=0.51,
+            prob_btts_no=0.49,
+            prob_multigol_1_3=0.71,
+            prob_multigol_2_4=0.62,
+        )
+        cands = extract_candidates(match_row, pred)
+        keys = {(c.market, c.selection) for c in cands}
+        self.assertIn(("TOTALS", "OVER_1.5"), keys)
+        self.assertIn(("TOTALS", "UNDER_3.5"), keys)
+        self.assertIn(("MULTIGOL", "1_3"), keys)
+        self.assertIn(("MULTIGOL", "2_4"), keys)
+        self.assertIn(("DOUBLE_CHANCE", "12"), keys)
 
     def test_bomba_enforces_calibrated_league_and_odds_cap(self) -> None:
         cands = [

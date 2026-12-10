@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -59,26 +60,60 @@ def extract_candidates(
     # Derive Double Chance fair-ish proxy odds if 1X2 odds exist
     oh, od, oa = match_row.get("odds_home"), match_row.get("odds_draw"), match_row.get("odds_away")
     if oh and od and oh > 1.0 and od > 1.0:
-        dc_1x = round(1.0 / (1.0 / float(oh) + 1.0 / float(od)) * 0.96, 2)
+        dc_1x = round(1.0 / (1.0 / float(oh) + 1.0 / float(od)) * 0.98, 2)
         if dc_1x > 1.05:
             market_odds.append(("DOUBLE_CHANCE", "1X", dc_1x))
     if od and oa and od > 1.0 and oa > 1.0:
-        dc_x2 = round(1.0 / (1.0 / float(od) + 1.0 / float(oa)) * 0.96, 2)
+        dc_x2 = round(1.0 / (1.0 / float(od) + 1.0 / float(oa)) * 0.98, 2)
         if dc_x2 > 1.05:
             market_odds.append(("DOUBLE_CHANCE", "X2", dc_x2))
     if oh and oa and oh > 1.0 and oa > 1.0:
-        dc_12 = round(1.0 / (1.0 / float(oh) + 1.0 / float(oa)) * 0.96, 2)
+        dc_12 = round(1.0 / (1.0 / float(oh) + 1.0 / float(oa)) * 0.98, 2)
         if dc_12 > 1.05:
             market_odds.append(("DOUBLE_CHANCE", "12", dc_12))
     # Derive Draw No Bet proxy odds when 1X2 odds exist
     if oh and od and float(oh) > 1.0 and float(od) > 1.05:
-        dnb_h = round(float(oh) * (1.0 - 1.0 / float(od)) * 0.97, 2)
+        dnb_h = round(float(oh) * (1.0 - 1.0 / float(od)) * 0.98, 2)
         if dnb_h > 1.15:
             market_odds.append(("DNB", "HOME", dnb_h))
     if oa and od and float(oa) > 1.0 and float(od) > 1.05:
-        dnb_a = round(float(oa) * (1.0 - 1.0 / float(od)) * 0.97, 2)
+        dnb_a = round(float(oa) * (1.0 - 1.0 / float(od)) * 0.98, 2)
         if dnb_a > 1.15:
             market_odds.append(("DNB", "AWAY", dnb_a))
+
+    # Derive market-anchored Totals (Over 1.5, Under 3.5) and Multigol (1-3, 2-4) from Over/Under 2.5 odds
+    oo25, ou25 = match_row.get("odds_over25"), match_row.get("odds_under25")
+    if oo25 and ou25 and float(oo25) > 1.05 and float(ou25) > 1.05:
+        inv_o = 1.0 / float(oo25)
+        inv_u = 1.0 / float(ou25)
+        p_mkt_o25 = max(0.05, min(0.95, inv_o / (inv_o + inv_u)))
+        # Bisection for market-implied Poisson total goals lambda (zero leakage from model)
+        lo, hi = 0.5, 6.0
+        for _ in range(18):
+            mid = 0.5 * (lo + hi)
+            p_mid = 1.0 - math.exp(-mid) * (1.0 + mid + 0.5 * mid * mid)
+            if p_mid < p_mkt_o25:
+                lo = mid
+            else:
+                hi = mid
+        lam_mkt = 0.5 * (lo + hi)
+        em = math.exp(-lam_mkt)
+        p_mkt_o15 = max(0.05, min(0.96, 1.0 - em * (1.0 + lam_mkt)))
+        p_mkt_u35 = max(0.05, min(0.96, em * (1.0 + lam_mkt + 0.5 * lam_mkt**2 + (lam_mkt**3) / 6.0)))
+        p_mkt_mg13 = max(0.05, min(0.92, em * (lam_mkt + 0.5 * lam_mkt**2 + (lam_mkt**3) / 6.0)))
+        p_mkt_mg24 = max(0.05, min(0.92, em * (0.5 * lam_mkt**2 + (lam_mkt**3) / 6.0 + (lam_mkt**4) / 24.0)))
+        o15_proxy = round((1.0 / p_mkt_o15) * 0.97, 2)
+        u35_proxy = round((1.0 / p_mkt_u35) * 0.97, 2)
+        mg13_proxy = round((1.0 / p_mkt_mg13) * 0.97, 2)
+        mg24_proxy = round((1.0 / p_mkt_mg24) * 0.97, 2)
+        if o15_proxy > 1.08:
+            market_odds.append(("TOTALS", "OVER_1.5", o15_proxy))
+        if u35_proxy > 1.08:
+            market_odds.append(("TOTALS", "UNDER_3.5", u35_proxy))
+        if mg13_proxy > 1.12:
+            market_odds.append(("MULTIGOL", "1_3", mg13_proxy))
+        if mg24_proxy > 1.12:
+            market_odds.append(("MULTIGOL", "2_4", mg24_proxy))
 
     for market, sel, odds_val in market_odds:
         if not odds_val or float(odds_val) <= 1.05:

@@ -415,7 +415,7 @@ def build_profiles_payload(
             singles_list.append(
                 _leg_to_dict(c, reasons=reasons, badges=badges, tags_map=tags_map, stake_pct=stake_pct)
             )
-            if len(singles_list) >= 8:
+            if len(singles_list) >= 15:
                 break
         profile_singles[prof_name] = singles_list
 
