@@ -9,6 +9,28 @@ from betting_agent.strategy.weekly_builder import build_weekly_pool_payload, sav
 
 
 class TestWeeklyPoolBuilder(unittest.TestCase):
+    def test_min_match_date_excludes_today_and_past_and_supports_40_candidates(self):
+        candidates = [
+            BetCandidate(1, "UCL", "2026-12-09", "Real Betis", "Como", "1X2", "AWAY", 1.86, 0.64, 0.19, 1.58, 1.4, 2.3),
+            BetCandidate(2, "UEL", "2026-12-10", "Milan", "Sunderland", "1X2", "HOME", 1.83, 0.68, 0.24, 1.50, 2.4, 0.9),
+        ]
+        # Add 22 future candidates across leagues
+        for i in range(3, 25):
+            lg = "I1" if i % 2 == 0 else "E0"
+            candidates.append(
+                BetCandidate(i, lg, f"2026-12-{11 + (i % 5):02d}", f"Home{i}", f"Away{i}", "1X2", "HOME", 1.75, 0.62, 0.085, 1.65, 1.8, 0.9)
+            )
+        payload = build_weekly_pool_payload(candidates, min_match_date="2026-12-11")
+        for leg in payload["ranked_candidates"]:
+            self.assertGreaterEqual(leg["match_date"][:10], "2026-12-11")
+        for s in payload["singles"]:
+            self.assertGreaterEqual(s["match_date"][:10], "2026-12-11")
+        for slip in payload["presets"].values():
+            if slip:
+                for leg in slip["legs"]:
+                    self.assertGreaterEqual(leg["match_date"][:10], "2026-12-11")
+        self.assertGreater(len(payload["ranked_candidates"]), 16)
+
     def test_dedup_same_fixture_with_distinct_match_ids(self):
         # Simulate duplicate DB rows (e.g. season='live' id=101 vs season='2627' id=202)
         candidates = [

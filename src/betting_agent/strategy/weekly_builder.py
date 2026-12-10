@@ -145,12 +145,22 @@ def build_weekly_pool_payload(
     reasons: dict[str, str] | None = None,
     radar: dict[str, Any] | None = None,
     tags_map: dict[str, list[str]] | None = None,
+    min_match_date: str | None = None,
 ) -> dict[str, Any]:
     """Build complete weekly JSON payload consumed by Telegram bot webhook at 0 API cost."""
     reasons = reasons or {}
     radar = radar or {}
     tags_map = tags_map or {}
     badges: dict[str, str] = radar.get("match_badges", {})
+
+    if min_match_date:
+        cutoff = str(min_match_date)[:10]
+        candidates = [c for c in candidates if str(c.match_date)[:10] >= cutoff]
+        if matches_summary is not None:
+            matches_summary = [
+                m for m in matches_summary
+                if not m.get("match_date") or str(m["match_date"])[:10] >= cutoff
+            ]
 
     # 1. Best single value bets (bounded EV <= +25%)
     singles_raw = sorted(
@@ -173,7 +183,7 @@ def build_weekly_pool_payload(
         if len(singles) >= 5:
             break
 
-    # 2. Ranked candidates (top 16 uncorrelated legs across distinct matches for extendable chain)
+    # 2. Ranked candidates (top 40 uncorrelated legs across distinct matches for extendable chain & league filters)
     ranked_raw = sorted(
         [c for c in candidates if c.model_prob >= 0.35 and -0.05 <= c.ev <= 0.25 and c.odds <= 3.50],
         key=lambda c: c.ev + 0.25 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
@@ -187,7 +197,7 @@ def build_weekly_pool_payload(
             continue
         seen_ranked_matches.add(m_key)
         ranked_candidates.append(_leg_dict(c, reasons, badges, tags_map))
-        if len(ranked_candidates) >= 16:
+        if len(ranked_candidates) >= 40:
             break
 
     presets = {

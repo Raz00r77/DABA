@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from betting_agent.agent.deep_analyst import (
@@ -315,12 +315,16 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     tags_map = {k: v["tags"] for k, v in insights.items()}
 
     # Save pre-computed weekly pool for zero-API-cost Telegram group bot queries
+    # Exclude past and same-day matches (match_date > today)
+    tomorrow_str = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%d")
+    weekly_min_date = tomorrow_str if env.the_odds_api_key else None
     weekly_payload = build_weekly_pool_payload(
         filtered_candidates,
         matches_summary=matches_summary,
         reasons=leg_reasons,
         radar=radar_data,
         tags_map=tags_map,
+        min_match_date=weekly_min_date,
     )
     pool_path = save_weekly_pool(weekly_payload, output_dir="docs")
     rag_payload = build_rag_context(finished, scheduled)
@@ -348,7 +352,12 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             f"[SHADOW META_ALLOC] settled={meta_alloc.total_settled}/{cfg.meta_allocation.min_samples} "
             f"| preview=({', '.join(shadow_notes) or 'none'}) [not applied]"
         )
-    portfolio = build_portfolio(filtered_candidates, cfg=cfg, meta_allocator=active_meta)
+    portfolio_candidates = (
+        [c for c in filtered_candidates if str(c.match_date)[:10] >= tomorrow_str]
+        if env.the_odds_api_key
+        else filtered_candidates
+    )
+    portfolio = build_portfolio(portfolio_candidates, cfg=cfg, meta_allocator=active_meta)
     if not portfolio:
         print("No +EV picks met the strict threshold today.")
         return

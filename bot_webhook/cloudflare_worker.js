@@ -137,11 +137,140 @@ async function saveUserDefaultStake(env, userId, username, amount) {
   return Boolean(data);
 }
 
-function buildDynamicSlip(pool, targetLegs, profileLabel) {
-  const candidates = pool.ranked_candidates || [];
+const LEAGUE_LABELS = {
+  I1: "Serie A",
+  I2: "Serie B",
+  E0: "Premier League",
+  D1: "Bundesliga",
+  SP1: "La Liga",
+  F1: "Ligue 1",
+  UCL: "Champions League",
+  UEL: "Europa League",
+};
+
+const LEAGUE_FILTER_GROUPS = {
+  ALL: null,
+  IT: ["I1", "I2"],
+  EU: ["E0", "D1", "SP1", "F1"],
+  CUPS: ["UCL", "UEL"],
+};
+
+const MONTHS_IT = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"];
+
+function humanizeLeague(code) {
+  const c = String(code || "").toUpperCase();
+  return LEAGUE_LABELS[c] || c;
+}
+
+function formatDateIt(isoDate) {
+  const raw = String(isoDate || "").slice(0, 10);
+  const parts = raw.split("-");
+  if (parts.length !== 3) return raw;
+  const mIdx = parseInt(parts[1], 10) - 1;
+  const day = parseInt(parts[2], 10);
+  if (isNaN(day) || mIdx < 0 || mIdx > 11) return raw;
+  return `${day} ${MONTHS_IT[mIdx]}`;
+}
+
+function isFutureMatch(item, todayRome) {
+  const d = String(item?.match_date || "").slice(0, 10);
+  if (!d) return true;
+  return d > todayRome;
+}
+
+function normalizeLeagueFilter(raw) {
+  const s = String(raw || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!s || s === "all" || s === "tutti" || s === "tutte") return "ALL";
+  if (["it", "italia", "italiani", "serieab"].includes(s)) return "IT";
+  if (["eu", "esteri", "estero", "europa"].includes(s)) return "EU";
+  if (["cups", "coppe", "coppa"].includes(s)) return "CUPS";
+  if (["i1", "seriea"].includes(s)) return "I1";
+  if (["i2", "serieb"].includes(s)) return "I2";
+  if (["e0", "premier", "premierleague", "inghilterra"].includes(s)) return "E0";
+  if (["d1", "bundes", "bundesliga", "germania"].includes(s)) return "D1";
+  if (["sp1", "liga", "laliga", "spagna"].includes(s)) return "SP1";
+  if (["f1", "ligue1", "francia"].includes(s)) return "F1";
+  if (["ucl", "champions", "championsleague"].includes(s)) return "UCL";
+  if (["uel", "europaleague"].includes(s)) return "UEL";
+  return null;
+}
+
+function matchesLeagueFilter(item, filterCode) {
+  const f = String(filterCode || "ALL").toUpperCase();
+  if (f === "ALL") return true;
+  const lg = String(item?.league || "").toUpperCase();
+  if (LEAGUE_FILTER_GROUPS[f]) {
+    return LEAGUE_FILTER_GROUPS[f].includes(lg);
+  }
+  return lg === f;
+}
+
+function humanizeConfidence(prob) {
+  const p = Number(prob || 0);
+  if (p >= 0.65) return "Alta solidità";
+  if (p >= 0.50) return "Buon equilibrio";
+  if (p >= 0.35) return "Media (quota interessante)";
+  return "Speculativa";
+}
+
+function humanizeRiskLabel(combinedProb) {
+  const p = Number(combinedProb || 0);
+  if (p >= 0.35) return "Prudente · Alta probabilità";
+  if (p >= 0.15) return "Bilanciato · Buon compromesso quota/rischio";
+  if (p >= 0.04) return "Aggressivo · Moltiplicatore alto";
+  return "Multipla Gigante · Puntata minima consigliata";
+}
+
+function humanizeReason(leg) {
+  const raw = String(leg.reason || "").trim();
+  const matchStr = String(leg.match || "");
+  const [homeRaw, awayRaw] = matchStr.split(" - ");
+  const home = (homeRaw || "la squadra di casa").trim();
+  const away = (awayRaw || "la squadra ospite").trim();
+  const m = String(leg.market || "").toUpperCase();
+  const s = String(leg.selection || "").toUpperCase();
+  const p = Number(leg.model_prob || 0);
+
+  // Rewrite template-like numeric micro-reasons into natural prose
+  const looksTemplate = !raw || /^(?:💎|xG|Quota)/i.test(raw) || raw.includes("prob ") || raw.includes("xG ");
+  if (!looksTemplate) {
+    return raw;
+  }
+
+  const sharpPrefix = raw.includes("SHARP VALUE") ? "Quota più generosa rispetto ai bookmaker sharp: " : "";
+  if (m === "1X2") {
+    const favored = s === "HOME" ? home : s === "AWAY" ? away : "il pareggio";
+    if (s === "DRAW") {
+      return `${sharpPrefix}match molto equilibrato secondo i numeri recenti, con buone probabilità di X.`;
+    }
+    const tone = p >= 0.62 ? "netta superiorità" : "leggero vantaggio statistico";
+    return `${sharpPrefix}${favored} parte con ${tone} nei valori offensivi e difensivi recenti.`;
+  }
+  if (m === "DOUBLE_CHANCE") {
+    const team = s === "1X" ? home : s === "X2" ? away : "una delle due squadre";
+    return `${sharpPrefix}scelta prudente: ${team} ha un margine statistico solido per evitare la sconfitta.`;
+  }
+  if (m === "DNB") {
+    const team = s === "HOME" ? home : away;
+    return `${sharpPrefix}${team} è favorita dai dati e il pareggio ti garantisce il rimborso della giocata.`;
+  }
+  if (m === "TOTALS") {
+    if (s.startsWith("OVER")) {
+      return `${sharpPrefix}entrambe le squadre producono molte occasioni da gol: gara aperta e favorevole ai gol.`;
+    }
+    return `${sharpPrefix}ritmi attesi bloccati e difese solide: partita da pochi gol totali.`;
+  }
+  return `${sharpPrefix}selezione supportata dai dati statistici recenti con quota sopra la soglia di valore.`;
+}
+
+function buildDynamicSlip(pool, targetLegs, profileLabel, leagueFilter = "ALL") {
+  const todayRome = getRomeDateStr();
+  const candidates = (pool.ranked_candidates || []).filter(
+    (c) => isFutureMatch(c, todayRome) && matchesLeagueFilter(c, leagueFilter)
+  );
   if (!candidates.length) return null;
 
-  const n = Math.max(2, Math.min(15, Math.min(targetLegs, candidates.length)));
+  const n = Math.max(1, Math.min(15, Math.min(targetLegs, candidates.length)));
   const legs = candidates.slice(0, n);
 
   let totOdds = 1.0;
@@ -156,8 +285,9 @@ function buildDynamicSlip(pool, targetLegs, profileLabel) {
   const minOdds = totProb > 0 ? Number((1.0 / totProb).toFixed(2)) : 999.0;
   const stakePct = Number(Math.max(0.001, 0.022 / Math.pow(n, 0.85)).toFixed(4));
 
+  const filterTag = leagueFilter && leagueFilter !== "ALL" ? ` · ${humanizeLeague(leagueFilter)}` : "";
   return {
-    profile: profileLabel || `CATENA PERSONALIZZATA (${n} Eventi)`,
+    profile: (profileLabel || `CATENA PERSONALIZZATA (${n} Eventi)`) + filterTag,
     legs_count: legs.length,
     total_odds: totOdds,
     min_acceptable_odds: minOdds,
@@ -169,40 +299,81 @@ function buildDynamicSlip(pool, targetLegs, profileLabel) {
   };
 }
 
-function resolveSlip(pool, mode, customLegs) {
-  if (["safe", "smart", "bomba", "superbomba", "jackpot"].includes(mode) && !customLegs) {
-    if (pool.presets && pool.presets[mode]) {
-      return { slip: pool.presets[mode], mode, legsCount: pool.presets[mode].legs_count };
+function resolveSlip(pool, mode, customLegs, leagueFilter = "ALL") {
+  const todayRome = getRomeDateStr();
+  const lf = String(leagueFilter || "ALL").toUpperCase();
+  const futurePoolCount = (pool.ranked_candidates || []).filter(
+    (c) => isFutureMatch(c, todayRome) && matchesLeagueFilter(c, lf)
+  ).length;
+
+  if (lf === "ALL" && ["safe", "smart", "bomba", "superbomba", "jackpot"].includes(mode) && !customLegs) {
+    const preset = pool.presets && pool.presets[mode];
+    if (preset && preset.legs && preset.legs.length > 0 && preset.legs.every((l) => isFutureMatch(l, todayRome))) {
+      return { slip: preset, mode, legsCount: preset.legs_count, leagueFilter: lf, maxAvail: Math.max(preset.legs_count, futurePoolCount) };
     }
   }
   const fallbackLegs = { safe: 2, smart: 4, bomba: 6, superbomba: 9, jackpot: 12 };
+  const profileNames = {
+    safe: "SAFE (Raddoppio Prudente)",
+    smart: "SMART (Multipla Bilanciata)",
+    bomba: "BOMBA (Alto Rischio Controllato)",
+    superbomba: "SUPERBOMBA (9 Eventi)",
+    jackpot: "JACKPOT (12 Eventi)",
+  };
   const n = customLegs || fallbackLegs[mode] || 4;
-  const slip = buildDynamicSlip(pool, n, `CATENA PERSONALIZZATA (${n} Eventi)`);
-  return slip ? { slip, mode: "custom", legsCount: slip.legs_count } : null;
+  const label = customLegs ? `CATENA PERSONALIZZATA (${Math.min(n, futurePoolCount)} Eventi)` : profileNames[mode];
+  const slip = buildDynamicSlip(pool, n, label, lf);
+  return slip
+    ? { slip, mode: customLegs ? "custom" : mode, legsCount: slip.legs_count, leagueFilter: lf, maxAvail: futurePoolCount }
+    : null;
 }
 
-function slipKeyboard(mode, stakeEur, legsCount, maxLegs) {
+function slipKeyboard(mode, stakeEur, legsCount, maxLegs, leagueFilter = "ALL") {
   const s = Number(stakeEur);
+  const lf = String(leagueFilter || "ALL").toUpperCase();
   const cap = Math.min(15, maxLegs || 15);
-  const nextN = Math.min(cap, legsCount + 1);
+  const lTag = mode === "custom" ? legsCount : 0;
+
   const row1 = [
-    { text: "🛡 Safe (2)", callback_data: `slip:safe:${s}:0` },
-    { text: "⚡ Smart (4)", callback_data: `slip:smart:${s}:0` },
-    { text: "💣 Bomba (6)", callback_data: `slip:bomba:${s}:0` },
+    { text: "🛡 Safe (2)", callback_data: `slip:safe:${s}:0:${lf}` },
+    { text: "⚡ Smart (4)", callback_data: `slip:smart:${s}:0:${lf}` },
+    { text: "💣 Bomba (6)", callback_data: `slip:bomba:${s}:0:${lf}` },
   ];
   const row2 = [
-    { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${s}:0` },
-    { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${s}:0` },
+    { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${s}:0:${lf}` },
+    { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${s}:0:${lf}` },
   ];
   const rows = [row1, row2];
-  if (legsCount < cap) {
-    rows.push([{ text: `➕ Aggiungi evento (${nextN} partite)`, callback_data: `slip:custom:${s}:${nextN}` }]);
+
+  const adjustRow = [];
+  if (legsCount > 2) {
+    const prevN = legsCount - 1;
+    adjustRow.push({ text: `➖ Rimuovi evento (${prevN})`, callback_data: `slip:custom:${s}:${prevN}:${lf}` });
   }
+  if (legsCount < cap) {
+    const nextN = Math.min(cap, legsCount + 1);
+    adjustRow.push({ text: `➕ Aggiungi evento (${nextN})`, callback_data: `slip:custom:${s}:${nextN}:${lf}` });
+  }
+  if (adjustRow.length) {
+    rows.push(adjustRow);
+  }
+
+  const lgBtn = (code, label) => ({
+    text: lf === code ? `✓ ${label}` : label,
+    callback_data: `slip:${mode}:${s}:${lTag}:${code}`,
+  });
   rows.push([
-    { text: "1€", callback_data: `slip:${mode}:1:${mode === "custom" ? legsCount : 0}` },
-    { text: "2€", callback_data: `slip:${mode}:2:${mode === "custom" ? legsCount : 0}` },
-    { text: "5€", callback_data: `slip:${mode}:5:${mode === "custom" ? legsCount : 0}` },
-    { text: "10€", callback_data: `slip:${mode}:10:${mode === "custom" ? legsCount : 0}` },
+    lgBtn("ALL", "🌍 Tutti"),
+    lgBtn("IT", "🇮🇹 Italia"),
+    lgBtn("EU", "🇪🇺 Esteri"),
+    lgBtn("CUPS", "🏆 Coppe"),
+  ]);
+
+  rows.push([
+    { text: "1€", callback_data: `slip:${mode}:1:${lTag}:${lf}` },
+    { text: "2€", callback_data: `slip:${mode}:2:${lTag}:${lf}` },
+    { text: "5€", callback_data: `slip:${mode}:5:${lTag}:${lf}` },
+    { text: "10€", callback_data: `slip:${mode}:10:${lTag}:${lf}` },
   ]);
   return { inline_keyboard: rows };
 }
@@ -211,36 +382,36 @@ function formatSlip(slip, stakeEur) {
   const stake = Number(stakeEur);
   const potentialWin = (stake * Number(slip.total_odds)).toFixed(2);
   const netProfit = (stake * (Number(slip.total_odds) - 1)).toFixed(2);
-  const evPct = (Number(slip.expected_value) * 100).toFixed(1);
 
   const lines = [
     `🎟 <b>SCHEDINA PRONTA — ${escapeHtml(slip.profile)}</b>`,
-    `📌 <b>${slip.legs_count} eventi</b> selezionati (max 1 giocata per partita)`,
+    `📌 <b>${slip.legs_count} partite selezionate</b> tra i prossimi turni (solo gare future, max 1 giocata a partita)`,
     "",
   ];
 
   slip.legs.forEach((leg, i) => {
     const badgeStr = leg.badge ? ` · ${escapeHtml(leg.badge)}` : "";
     const humanPick = humanizeSelection(leg);
-    const reasonLine = leg.reason ? `\n   💬 <i>${escapeHtml(leg.reason)}</i>` : "";
+    const leagueName = escapeHtml(humanizeLeague(leg.league));
+    const dateIt = escapeHtml(formatDateIt(leg.match_date));
+    const conf = humanizeConfidence(leg.model_prob);
+    const reasonText = escapeHtml(humanizeReason(leg));
     lines.push(
-      `${i + 1}. ⚽ <b>${escapeHtml(leg.match)}</b> [<code>${escapeHtml(leg.league)}</code> · ${escapeHtml(leg.match_date)}]${badgeStr}\n` +
+      `${i + 1}. ⚽ <b>${escapeHtml(leg.match)}</b> (${leagueName} · ${dateIt})${badgeStr}\n` +
         `   ✅ <b>Giocata: ${humanPick}</b>\n` +
-        `   🏷 Quota: <b>${Number(leg.odds).toFixed(2)}</b> (Min ADM: ${Number(leg.min_odds).toFixed(2)}) · Prob: ${(leg.model_prob * 100).toFixed(0)}% · xG: <code>${escapeHtml(leg.xg)}</code>` +
-        reasonLine
+        `   🏷 Quota: <b>${Number(leg.odds).toFixed(2)}</b> (giocabile fino a ${Number(leg.min_odds).toFixed(2)}) · Affidabilità: <b>${conf}</b>\n` +
+        `   💬 <i>${reasonText}</i>`
     );
   });
 
   lines.push("");
   lines.push("━━━━━━━━━━━━━━━━━━━━");
+  lines.push(`💰 <b>Quota Totale: ${Number(slip.total_odds).toFixed(2)}</b>`);
   lines.push(
-    `💰 <b>Quota Totale: ${Number(slip.total_odds).toFixed(2)}</b> (Quota Min. ADM: ${Number(slip.min_acceptable_odds).toFixed(2)})`
+    `💵 <b>Con ${stake.toFixed(2)} € puoi vincere ${potentialWin} €</b> (+${netProfit} € netti)`
   );
   lines.push(
-    `💵 <b>Puntata: ${stake.toFixed(2)} €</b> → 🏆 <b>Vincita Potenziale: ${potentialWin} €</b> (+${netProfit} € netti)`
-  );
-  lines.push(
-    `📊 Prob. Combinata: <b>${(slip.combined_prob * 100).toFixed(1)}%</b> | Valore Statistico (EV): <b>${evPct >= 0 ? "+" : ""}${evPct}%</b>`
+    `🎯 Profilo di rischio: <b>${humanizeRiskLabel(slip.combined_prob)}</b> (prob. stimata ${(slip.combined_prob * 100).toFixed(1)}%)`
   );
 
   return lines.join("\n") + DISCLAIMER;
@@ -303,17 +474,18 @@ function formatRadar(pool) {
 function formatHelp(savedStake) {
   return (
     "⚽ <b>GUIDA COMPLETA — Deep Analysis Betting Bot</b>\n" +
-    "<i>Campionati coperti: Serie A, Serie B, Premier League, Bundesliga, Champions &amp; Europa League</i>\n\n" +
+    "<i>Campionati coperti: Serie A, Serie B, Premier League, Bundesliga, La Liga, Ligue 1, Champions &amp; Europa League</i>\n\n" +
     "━━━━━━━━━━━━━━━━━━━━\n" +
     "🎟 <b>1. GENERARE SCHEDINE (1-Click)</b>\n" +
     "• <code>/schedina</code> — Genera la schedina <b>Smart</b> con la tua puntata predefinita (<b>" +
     savedStake.toFixed(2) +
     " €</b>).\n" +
     "• <code>/schedina 5 smart</code> — Schedina Smart puntando <b>5 €</b> esatti.\n" +
+    "• <code>/schedina 5 italia</code> o <code>/schedina 5 seriea</code> — Filtra solo campionati italiani.\n" +
     "• <code>/schedina 2 superbomba</code> — Multipla da <b>9 eventi</b> puntando <b>2 €</b>.\n" +
     "• <code>/schedina 1 jackpot</code> — Multipla gigante da <b>12 eventi</b> puntando <b>1 €</b>.\n" +
     "• <code>/schedina 5 8</code> — Catena personalizzata da <b>8 eventi</b> con puntata <b>5 €</b>.\n" +
-    "💡 Sotto ogni schedina puoi cambiare profilo, cliccare <b>➕ Aggiungi evento</b> (fino a 15) o cambiare puntata al volo (<b>1€ · 2€ · 5€ · 10€</b>).\n\n" +
+    "💡 Sotto ogni schedina trovi i pulsanti <b>➖ Rimuovi</b> / <b>➕ Aggiungi</b> evento, il filtro campionato (<b>🌍 Tutti · 🇮🇹 Italia · 🇪🇺 Esteri · 🏆 Coppe</b>) e la puntata rapida (<b>1€ · 2€ · 5€ · 10€</b>).\n\n" +
     "⚙️ <b>2. PROFILI DISPONIBILI</b>\n" +
     "• 🛡 <b>Safe</b> (2 eventi · alta probabilità)\n" +
     "• ⚡ <b>Smart</b> (4 eventi · equilibrio quota/valore +EV)\n" +
@@ -557,19 +729,21 @@ export default {
       await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
 
       if (data.startsWith("slip:") && chatId && msgId) {
-        const [, mode, stakeStr, legsStr] = data.split(":");
+        const [, mode, stakeStr, legsStr, lfRaw] = data.split(":");
         const stakeEur = parseStake(stakeStr, 5);
         const customLegs = parseInt(legsStr || "0", 10) || 0;
+        const leagueFilter = lfRaw || "ALL";
         try {
           const pool = await fetchJson(weeklyUrl);
-          const resolved = resolveSlip(pool, mode, customLegs);
+          const resolved = resolveSlip(pool, mode, customLegs, leagueFilter);
           if (resolved) {
             const text = formatSlip(resolved.slip, stakeEur);
             const kb = slipKeyboard(
               resolved.mode,
               stakeEur,
               resolved.legsCount,
-              (pool.ranked_candidates || []).length
+              resolved.maxAvail,
+              resolved.leagueFilter
             );
             await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
               chat_id: chatId,
@@ -577,6 +751,14 @@ export default {
               text,
               parse_mode: "HTML",
               reply_markup: kb,
+            });
+          } else {
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
+              chat_id: chatId,
+              message_id: msgId,
+              text: `⏳ Nessun evento futuro disponibile per il filtro <b>${escapeHtml(humanizeLeague(leagueFilter))}</b>.\nProva a selezionare <b>🌍 Tutti</b> qui sotto.` + DISCLAIMER,
+              parse_mode: "HTML",
+              reply_markup: slipKeyboard("smart", stakeEur, 2, 15, leagueFilter),
             });
           }
         } catch {}
@@ -641,12 +823,16 @@ export default {
         let stakeEur = await getUserDefaultStake(env, userId, 5);
         let mode = "smart";
         let customLegs = 0;
+        let leagueFilter = "ALL";
         const numericArgs = [];
 
         for (const a of args) {
           const low = a.toLowerCase();
+          const lfMatch = normalizeLeagueFilter(a);
           if (["safe", "smart", "bomba", "superbomba", "jackpot"].includes(low)) {
             mode = low;
+          } else if (lfMatch) {
+            leagueFilter = lfMatch;
           } else if (/^\d+(leg|eventi|e)$/i.test(low)) {
             customLegs = Math.max(2, Math.min(15, parseInt(low, 10)));
             mode = "custom";
@@ -667,16 +853,18 @@ export default {
         }
 
         const pool = await fetchJson(weeklyUrl);
-        const resolved = resolveSlip(pool, mode, customLegs);
+        const resolved = resolveSlip(pool, mode, customLegs, leagueFilter);
         if (!resolved) {
-          reply = `⏳ Nessuna schedina disponibile al momento (aggiornamento: ${escapeHtml(pool.updated_at || "N/D")}).`;
+          reply = `⏳ Nessuna schedina futura disponibile per il filtro <b>${escapeHtml(humanizeLeague(leagueFilter))}</b> (aggiornamento: ${escapeHtml(pool.updated_at || "N/D")}).`;
+          replyMarkup = slipKeyboard("smart", stakeEur, 2, 15, leagueFilter);
         } else {
           reply = formatSlip(resolved.slip, stakeEur);
           replyMarkup = slipKeyboard(
             resolved.mode,
             stakeEur,
             resolved.legsCount,
-            (pool.ranked_candidates || []).length
+            resolved.maxAvail,
+            resolved.leagueFilter
           );
         }
       } else if (cmd === "/radar") {
@@ -732,33 +920,37 @@ export default {
       } else if (cmd === "/singole") {
         const stakeEur = args[0] ? parseStake(args[0], 5) : await getUserDefaultStake(env, userId, 5);
         const pool = await fetchJson(weeklyUrl);
-        if (!pool.singles || pool.singles.length === 0) {
-          reply = "⏳ Nessuna singola +EV sopra soglia per i match di questa settimana.";
+        const todayRome = getRomeDateStr();
+        const futureSingles = (pool.singles || []).filter((s) => isFutureMatch(s, todayRome));
+        if (!futureSingles.length) {
+          reply = "⏳ Nessuna singola futura sopra soglia per i prossimi turni.";
         } else {
-          const lines = [`🎯 <b>MIGLIORI SINGOLE VALUE (+EV)</b> (Puntata: ${stakeEur.toFixed(2)} €)`, ""];
-          pool.singles.forEach((s, i) => {
+          const lines = [`🎯 <b>MIGLIORI SINGOLE VALUE</b> (Puntata: ${stakeEur.toFixed(2)} €)`, ""];
+          futureSingles.forEach((s, i) => {
             const win = (stakeEur * Number(s.odds)).toFixed(2);
-            const reasonLine = s.reason ? `\n   💬 <i>${escapeHtml(s.reason)}</i>` : "";
+            const reasonText = escapeHtml(humanizeReason(s));
             lines.push(
-              `${i + 1}. ⚽ <b>${escapeHtml(s.match)}</b> [<code>${escapeHtml(s.league)}</code>]\n` +
+              `${i + 1}. ⚽ <b>${escapeHtml(s.match)}</b> (${escapeHtml(humanizeLeague(s.league))} · ${escapeHtml(formatDateIt(s.match_date))})\n` +
                 `   ✅ <b>Giocata: ${humanizeSelection(s)}</b>\n` +
-                `   🏷 Quota: <b>${s.odds}</b> (Min ADM: ${s.min_odds}) · EV: <b>+${(s.ev * 100).toFixed(1)}%</b>\n` +
-                `   💵 Puntata: <b>${stakeEur.toFixed(2)} €</b> → Vincita pot.: <b>${win} €</b>` +
-                reasonLine
+                `   🏷 Quota: <b>${s.odds}</b> (giocabile fino a ${s.min_odds}) · Affidabilità: <b>${humanizeConfidence(s.model_prob)}</b>\n` +
+                `   💵 Con <b>${stakeEur.toFixed(2)} €</b> puoi vincere <b>${win} €</b>\n` +
+                `   💬 <i>${reasonText}</i>`
             );
           });
           reply = lines.join("\n") + DISCLAIMER;
         }
       } else if (cmd === "/partite") {
         const pool = await fetchJson(weeklyUrl);
-        if (!pool.matches || pool.matches.length === 0) {
-          reply = "⏳ Palinsesto settimanale non ancora caricato.";
+        const todayRome = getRomeDateStr();
+        const futureMatches = (pool.matches || []).filter((m) => isFutureMatch(m, todayRome));
+        if (!futureMatches.length) {
+          reply = "⏳ Nessun match futuro in palinsesto al momento.";
         } else {
-          const lines = ["📋 <b>MATCH DELLA SETTIMANA (Modello Quantitativo)</b>", ""];
-          pool.matches.slice(0, 14).forEach((m) => {
+          const lines = ["📋 <b>PROSSIMI MATCH IN PROGRAMMA</b>", ""];
+          futureMatches.slice(0, 14).forEach((m) => {
             lines.push(
-              `• [<code>${escapeHtml(m.league)}</code>] <b>${escapeHtml(m.match)}</b> (${escapeHtml(m.match_date)})\n` +
-                `  xG: <code>${escapeHtml(m.xg)}</code> | 1: ${m.prob_1}% · X: ${m.prob_x}% · 2: ${m.prob_2}% · Over 2.5: ${m.prob_over25}%`
+              `• (${escapeHtml(humanizeLeague(m.league))} · ${escapeHtml(formatDateIt(m.match_date))}) <b>${escapeHtml(m.match)}</b>\n` +
+                `  Probabilità 1/X/2: ${m.prob_1}% · ${m.prob_x}% · ${m.prob_2}% | Over 2.5: ${m.prob_over25}%`
             );
           });
           reply = lines.join("\n");
