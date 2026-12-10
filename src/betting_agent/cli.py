@@ -15,6 +15,7 @@ from betting_agent.agent.deep_analyst import (
 )
 from betting_agent.backtest.simulator import run_walk_forward_backtest
 from betting_agent.backtest.tuner import tune_league_parameters
+from betting_agent.backtest.validator import format_validation_markdown, run_real_data_validation
 from betting_agent.config import get_env_settings, get_leagues_config, get_strategy_config
 from betting_agent.dashboard_gen.build import build_static_dashboard
 from betting_agent.db.store import BettingStore, MatchRecord, infer_season_code
@@ -578,6 +579,43 @@ def cmd_publish_pinned() -> None:
         print("[WARN] Could not send pinned welcome message (check TELEGRAM_BOT_TOKEN/CHANNEL_ID).")
 
 
+def cmd_validate_model(
+    store: BettingStore,
+    league_code: str = "ALL",
+    output_dir: str = "docs",
+    summary_md_path: str | None = None,
+    warmup_matches: int = 150,
+    retrain_every: int = 25,
+    include_shadow: bool = False,
+) -> dict:
+    """Run real-data Walk-Forward A/B/C validation (Market vs v1.9.1 vs v2.0.1)."""
+    cfg = get_strategy_config()
+    finished = store.get_matches(status="FINISHED")
+    league_codes = None if league_code.upper() == "ALL" else [league_code.upper()]
+    report = run_real_data_validation(
+        matches=finished,
+        cfg=cfg,
+        league_codes=league_codes,
+        warmup_matches=warmup_matches,
+        retrain_every=retrain_every,
+        include_shadow=include_shadow,
+    )
+    data_dir = Path(output_dir) / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    out_file = data_dir / "backtest_report.json"
+    out_file.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    md = format_validation_markdown(report)
+    print(md)
+    print(f"\n[VALIDATE] Saved backtest report to {out_file}")
+    if summary_md_path:
+        sp = Path(summary_md_path)
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        with sp.open("a", encoding="utf-8") as fh:
+            fh.write(md + "\n")
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="betting-agent", description="Deep Analysis Betting Agent CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -611,6 +649,14 @@ def main(argv: list[str] | None = None) -> int:
     ma.add_argument("--out", default="docs", help="Output directory (default: docs)")
     ma.add_argument("--publish", action="store_true", help="Publish monthly audit summary to Telegram")
 
+    vm = sub.add_parser("validate-model", help="Run Real-Data Walk-Forward A/B/C validation")
+    vm.add_argument("--league", default="ALL", help="League code (I1, I2, E0, D1, SP1, F1, or ALL)")
+    vm.add_argument("--out", default="docs", help="Output directory (default: docs)")
+    vm.add_argument("--summary-md", default=None, help="Optional Markdown file to append summary table")
+    vm.add_argument("--warmup", type=int, default=150, help="Warmup matches per league (default: 150)")
+    vm.add_argument("--retrain", type=int, default=25, help="Retrain cadence in matches (default: 25)")
+    vm.add_argument("--include-shadow", action="store_true", help="Include Shadow Residual ML benchmark")
+
     args = parser.parse_args(argv)
     env = get_env_settings()
     store = BettingStore(env.database_url)
@@ -635,6 +681,16 @@ def main(argv: list[str] | None = None) -> int:
             cmd_post_mortem(store, days=args.days, publish=args.publish)
         elif args.command == "monthly-audit":
             cmd_monthly_audit(store, output_dir=args.out, publish=args.publish)
+        elif args.command == "validate-model":
+            cmd_validate_model(
+                store,
+                league_code=args.league,
+                output_dir=args.out,
+                summary_md_path=args.summary_md,
+                warmup_matches=args.warmup,
+                retrain_every=args.retrain,
+                include_shadow=args.include_shadow,
+            )
     finally:
         store.close()
     return 0

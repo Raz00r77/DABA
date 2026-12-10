@@ -1,0 +1,54 @@
+name: Real-Data Model Validation (Walk-Forward)
+
+on:
+  workflow_dispatch:
+    inputs:
+      league:
+        description: "Lega da validare (ALL, I1, I2, E0, D1, SP1, F1)"
+        required: false
+        default: "ALL"
+      warmup:
+        description: "Numero match di warmup iniziale"
+        required: false
+        default: "150"
+      include_shadow:
+        description: "Includi benchmark Shadow Residual ML"
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  real-backtest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -e ".[postgres]"
+
+      - name: Run Real-Data Walk-Forward Validation
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SHADOW_FLAG: ${{ inputs.include_shadow == true && '--include-shadow' || '' }}
+        run: |
+          betting-agent validate-model \
+            --league "${{ inputs.league }}" \
+            --warmup "${{ inputs.warmup }}" \
+            --out docs \
+            --summary-md "$GITHUB_STEP_SUMMARY" \
+            $SHADOW_FLAG
+
+      - name: Publish backtest_report.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/data/backtest_report.json
+          git diff --staged --quiet || git commit -m "chore: update real-data walk-forward validation report"
+          git push

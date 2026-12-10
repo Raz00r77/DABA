@@ -78,6 +78,11 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 
 *Decisione Gate*: `v2.0.1` Core migliora strettamente **Log-Loss 1X2**, **Brier Score**, **CLV**, **Yield** e riduce il **Max Drawdown** rispetto a `v1.9.1`, mantenendo stabile il **Log-Loss O/U 2.5** (`0.6841` con `BinaryTemperatureCalibrator` regolarizzato in `[1.0, 1.80]`). Sia `residual_ml` che `meta_allocation` restano in **Shadow Mode** (`enabled: false`, `shadow_mode: true`, `min_samples: 200`) con log diagnostici `[SHADOW]` su `cli.py` e `tuner.py` senza alterare gli stake reali finché Neon non raggiunge `>= 200` campioni live.
 
+#### Suite di Validazione su Dati Reali (`betting-agent validate-model` + `.github/workflows/real_backtest.yml`)
+- Confronto cronologico A/B/C per singola lega e aggregato: **Market Baseline (Shin-devig)** vs **`v1.9.1`** vs **`v2.0.1`** (+ **`Shadow Residual ML`** opzionale), esportato in `docs/data/backtest_report.json` e su `$GITHUB_STEP_SUMMARY`.
+- **Prima verifica locale (Serie A `I1` reale, 760 match `2425`+`2526` da Football-Data, warmup 150, solo stdlib senza `scipy`/Understat xG)**:
+  - Market Baseline `Log-Loss 1X2`: `0.9683` | `v1.9.1`: `0.9989` (CLV `-5.14%`) | **`v2.0.1`**: **`0.9951`** (CLV **`-5.00%`**) -> **PASS vs v1.9.1**, evidenziando l'importanza di eseguire la validazione completa su GitHub Actions + Neon (con `scipy` L-BFGS-B, Understat xG + Proxy-xG e tutte e 6 le leghe).
+
 ### `v2.1` — Apertura al Pubblico & Tier Free / VIP (Prossimo Milestone)
 - [ ] Rotazione completa chiavi API/DB prima del lancio pubblico.
 - [ ] Separazione accesso dati VIP (rimozione JSON pubblici o feed privato firmato) e link invito monouso per canale VIP.
@@ -97,3 +102,5 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | 2026-12-09 | `v1.9.1` | Guardrail anti-cold-start (`min_team_matches >= 6`), Market Shrinkage `80/20`, cap `EV <= +25%`, cap quote per gamba (`2.10`/`2.60`/`3.50`) e attivazione `La Liga (SP1)` + `Ligue 1 (F1)` | ✅ Test suite OK & Push main |
 | 2026-12-09 | `v2.0` | **Quant Alpha Pack**: Asymmetric DC, OOF Temperature Scaling, Uncertainty Kelly, Proxy-xG v2, `DNB`/mercati derivati, `ResidualAlphaModel` (OFF gate), Odds Steam Filter, Injures Check, CLV Meta-Allocator | ✅ 42/42 test OK & Gate migliorato |
 | 2026-12-09 | `v2.0.1` | **Shadow Mode Alignment**: `residual_ml` e `meta_allocation` entrambi `enabled: false` + `shadow_mode: true` (`min_samples: 200`), `attack/defense_half_life_days` in `league_overrides`, `BinaryTemperatureCalibrator` O/U 2.5 regolarizzato, `fetch_lineups` budget-guarded, `summarize_meta_allocation_shadow` | ✅ 42/42 test OK & Push main |
+| 2026-12-10 | `v2.0.2` | **UX Bot & Dedup Fix**: deduplicazione per chiave logica di partita, solo gare future (`match_date > oggi`), pulsante `➖ Rimuovi evento`, schedina discorsiva e filtro campionati (`Tutti/Italia/Esteri/Coppe`) | ✅ 44/44 test OK & Worker live |
+| 2026-12-10 | `v2.0.3` | **Real-Data Walk-Forward Validation Suite**: `validator.py`, comando CLI `validate-model`, workflow 1-click `.github/workflows/real_backtest.yml` con report su `$GITHUB_STEP_SUMMARY` e `docs/data/backtest_report.json` | ✅ 46/46 test OK & Bench Serie A (`PASS` vs `v1.9.1`) |
