@@ -47,6 +47,11 @@ CREATE TABLE IF NOT EXISTS matches (
     away_corners INTEGER,
     home_yellow INTEGER,
     away_yellow INTEGER,
+    home_red INTEGER,
+    away_red INTEGER,
+    home_fouls INTEGER,
+    away_fouls INTEGER,
+    referee TEXT,
     odds_home REAL,
     odds_draw REAL,
     odds_away REAL,
@@ -139,6 +144,76 @@ CREATE TABLE IF NOT EXISTS ask_usage (
     ask_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (usage_date, telegram_user_id)
 );
+
+CREATE TABLE IF NOT EXISTS referee_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    referee_name TEXT UNIQUE NOT NULL,
+    league_code TEXT NOT NULL DEFAULT '',
+    matches_count INTEGER NOT NULL DEFAULT 0,
+    avg_fouls REAL NOT NULL DEFAULT 0.0,
+    avg_yellow REAL NOT NULL DEFAULT 0.0,
+    avg_red REAL NOT NULL DEFAULT 0.0,
+    severity_index REAL NOT NULL DEFAULT 0.0,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS team_tactical_metrics (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    team_name TEXT NOT NULL,
+    league_code TEXT NOT NULL,
+    season TEXT NOT NULL,
+    ppda REAL NOT NULL DEFAULT 10.0,
+    deep_completions REAL NOT NULL DEFAULT 0.0,
+    shots_for_90 REAL NOT NULL DEFAULT 0.0,
+    sot_for_90 REAL NOT NULL DEFAULT 0.0,
+    shots_against_90 REAL NOT NULL DEFAULT 0.0,
+    sot_against_90 REAL NOT NULL DEFAULT 0.0,
+    fouls_for_90 REAL NOT NULL DEFAULT 0.0,
+    fouls_drawn_90 REAL NOT NULL DEFAULT 0.0,
+    cards_for_90 REAL NOT NULL DEFAULT 0.0,
+    attack_rating REAL NOT NULL DEFAULT 50.0,
+    midfield_rating REAL NOT NULL DEFAULT 50.0,
+    defense_rating REAL NOT NULL DEFAULT 50.0,
+    updated_at TEXT NOT NULL,
+    UNIQUE(team_name, league_code, season)
+);
+
+CREATE TABLE IF NOT EXISTS player_season_stats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_name TEXT NOT NULL,
+    team_name TEXT NOT NULL,
+    league_code TEXT NOT NULL,
+    season TEXT NOT NULL,
+    position TEXT NOT NULL DEFAULT 'M',
+    appearances INTEGER NOT NULL DEFAULT 0,
+    minutes_played INTEGER NOT NULL DEFAULT 0,
+    shots_per90 REAL NOT NULL DEFAULT 0.0,
+    sot_per90 REAL NOT NULL DEFAULT 0.0,
+    xg_per90 REAL NOT NULL DEFAULT 0.0,
+    fouls_committed_per90 REAL NOT NULL DEFAULT 0.0,
+    fouls_drawn_per90 REAL NOT NULL DEFAULT 0.0,
+    yellow_per90 REAL NOT NULL DEFAULT 0.0,
+    red_per90 REAL NOT NULL DEFAULT 0.0,
+    is_regular_starter INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    UNIQUE(player_name, team_name, season)
+);
+
+CREATE TABLE IF NOT EXISTS prop_signals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    prop_type TEXT NOT NULL,
+    subject_name TEXT NOT NULL,
+    line REAL NOT NULL,
+    selection TEXT NOT NULL,
+    expected_mean REAL NOT NULL,
+    model_prob REAL NOT NULL,
+    min_fair_odds REAL NOT NULL,
+    rationale TEXT NOT NULL DEFAULT '',
+    model_version TEXT NOT NULL DEFAULT 'v2.1',
+    FOREIGN KEY(match_id) REFERENCES matches(id)
+);
 """
 
 POSTGRES_SCHEMA_STATEMENTS = [
@@ -182,6 +257,11 @@ POSTGRES_SCHEMA_STATEMENTS = [
         away_corners INTEGER,
         home_yellow INTEGER,
         away_yellow INTEGER,
+        home_red INTEGER,
+        away_red INTEGER,
+        home_fouls INTEGER,
+        away_fouls INTEGER,
+        referee TEXT,
         odds_home DOUBLE PRECISION,
         odds_draw DOUBLE PRECISION,
         odds_away DOUBLE PRECISION,
@@ -278,6 +358,79 @@ POSTGRES_SCHEMA_STATEMENTS = [
         PRIMARY KEY (usage_date, telegram_user_id)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS referee_profiles (
+        id SERIAL PRIMARY KEY,
+        referee_name TEXT UNIQUE NOT NULL,
+        league_code TEXT NOT NULL DEFAULT '',
+        matches_count INTEGER NOT NULL DEFAULT 0,
+        avg_fouls DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        avg_yellow DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        avg_red DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        severity_index DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS team_tactical_metrics (
+        id SERIAL PRIMARY KEY,
+        team_name TEXT NOT NULL,
+        league_code TEXT NOT NULL,
+        season TEXT NOT NULL,
+        ppda DOUBLE PRECISION NOT NULL DEFAULT 10.0,
+        deep_completions DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        shots_for_90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        sot_for_90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        shots_against_90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        sot_against_90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        fouls_for_90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        fouls_drawn_90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        cards_for_90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        attack_rating DOUBLE PRECISION NOT NULL DEFAULT 50.0,
+        midfield_rating DOUBLE PRECISION NOT NULL DEFAULT 50.0,
+        defense_rating DOUBLE PRECISION NOT NULL DEFAULT 50.0,
+        updated_at TEXT NOT NULL,
+        UNIQUE(team_name, league_code, season)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS player_season_stats (
+        id SERIAL PRIMARY KEY,
+        player_name TEXT NOT NULL,
+        team_name TEXT NOT NULL,
+        league_code TEXT NOT NULL,
+        season TEXT NOT NULL,
+        position TEXT NOT NULL DEFAULT 'M',
+        appearances INTEGER NOT NULL DEFAULT 0,
+        minutes_played INTEGER NOT NULL DEFAULT 0,
+        shots_per90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        sot_per90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        xg_per90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        fouls_committed_per90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        fouls_drawn_per90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        yellow_per90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        red_per90 DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        is_regular_starter INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        UNIQUE(player_name, team_name, season)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS prop_signals (
+        id SERIAL PRIMARY KEY,
+        match_id INTEGER NOT NULL REFERENCES matches(id),
+        created_at TEXT NOT NULL,
+        prop_type TEXT NOT NULL,
+        subject_name TEXT NOT NULL,
+        line DOUBLE PRECISION NOT NULL,
+        selection TEXT NOT NULL,
+        expected_mean DOUBLE PRECISION NOT NULL,
+        model_prob DOUBLE PRECISION NOT NULL,
+        min_fair_odds DOUBLE PRECISION NOT NULL,
+        rationale TEXT NOT NULL DEFAULT '',
+        model_version TEXT NOT NULL DEFAULT 'v2.1'
+    )
+    """,
 ]
 
 
@@ -313,6 +466,11 @@ class MatchRecord:
     away_corners: int | None = None
     home_yellow: int | None = None
     away_yellow: int | None = None
+    home_red: int | None = None
+    away_red: int | None = None
+    home_fouls: int | None = None
+    away_fouls: int | None = None
+    referee: str | None = None
     odds_home: float | None = None
     odds_draw: float | None = None
     odds_away: float | None = None
@@ -363,12 +521,30 @@ class BettingStore:
                 for stmt in POSTGRES_SCHEMA_STATEMENTS:
                     cur.execute(stmt)
                 cur.execute("ALTER TABLE picks ADD COLUMN IF NOT EXISTS model_version TEXT NOT NULL DEFAULT 'v1.9'")
+                for col, typ in (
+                    ("home_red", "INTEGER"),
+                    ("away_red", "INTEGER"),
+                    ("home_fouls", "INTEGER"),
+                    ("away_fouls", "INTEGER"),
+                    ("referee", "TEXT"),
+                ):
+                    cur.execute(f"ALTER TABLE matches ADD COLUMN IF NOT EXISTS {col} {typ}")
             self.conn.commit()
         else:
             self.conn.executescript(SQLITE_SCHEMA_SQL)
             cols = [r[1] for r in self.conn.execute("PRAGMA table_info(picks)").fetchall()]
             if "model_version" not in cols:
                 self.conn.execute("ALTER TABLE picks ADD COLUMN model_version TEXT NOT NULL DEFAULT 'v1.9'")
+            m_cols = [r[1] for r in self.conn.execute("PRAGMA table_info(matches)").fetchall()]
+            for col, typ in (
+                ("home_red", "INTEGER"),
+                ("away_red", "INTEGER"),
+                ("home_fouls", "INTEGER"),
+                ("away_fouls", "INTEGER"),
+                ("referee", "TEXT"),
+            ):
+                if col not in m_cols:
+                    self.conn.execute(f"ALTER TABLE matches ADD COLUMN {col} {typ}")
             self.conn.commit()
 
     def close(self) -> None:
@@ -382,9 +558,10 @@ class BettingStore:
                 home_goals, away_goals, home_xg, away_xg, is_proxy_xg,
                 home_shots, away_shots, home_shots_on_target, away_shots_on_target,
                 home_corners, away_corners, home_yellow, away_yellow,
+                home_red, away_red, home_fouls, away_fouls, referee,
                 odds_home, odds_draw, odds_away, odds_over25, odds_under25,
                 sharp_home, sharp_draw, sharp_away, external_fixture_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(league_code, season, match_date, home_team, away_team) DO UPDATE SET
                 status = excluded.status,
                 home_goals = COALESCE(excluded.home_goals, matches.home_goals),
@@ -396,6 +573,16 @@ class BettingStore:
                 away_shots = COALESCE(excluded.away_shots, matches.away_shots),
                 home_shots_on_target = COALESCE(excluded.home_shots_on_target, matches.home_shots_on_target),
                 away_shots_on_target = COALESCE(excluded.away_shots_on_target, matches.away_shots_on_target),
+                home_corners = COALESCE(excluded.home_corners, matches.home_corners),
+                away_corners = COALESCE(excluded.away_corners, matches.away_corners),
+                home_yellow = COALESCE(excluded.home_yellow, matches.home_yellow),
+                away_yellow = COALESCE(excluded.away_yellow, matches.away_yellow),
+                home_red = COALESCE(excluded.home_red, matches.home_red),
+                away_red = COALESCE(excluded.away_red, matches.away_red),
+                home_fouls = COALESCE(excluded.home_fouls, matches.home_fouls),
+                away_fouls = COALESCE(excluded.away_fouls, matches.away_fouls),
+                referee = COALESCE(excluded.referee, matches.referee),
+                external_fixture_id = COALESCE(excluded.external_fixture_id, matches.external_fixture_id),
                 odds_home = COALESCE(excluded.odds_home, matches.odds_home),
                 odds_draw = COALESCE(excluded.odds_draw, matches.odds_draw),
                 odds_away = COALESCE(excluded.odds_away, matches.odds_away),
@@ -411,6 +598,7 @@ class BettingStore:
                 m.home_goals, m.away_goals, m.home_xg, m.away_xg, int(m.is_proxy_xg),
                 m.home_shots, m.away_shots, m.home_shots_on_target, m.away_shots_on_target,
                 m.home_corners, m.away_corners, m.home_yellow, m.away_yellow,
+                m.home_red, m.away_red, m.home_fouls, m.away_fouls, m.referee,
                 m.odds_home, m.odds_draw, m.odds_away, m.odds_over25, m.odds_under25,
                 m.sharp_home, m.sharp_draw, m.sharp_away, m.external_fixture_id,
             ),
@@ -1023,6 +1211,221 @@ class BettingStore:
             seen_picks.add(pid)
             records.append(dict(r))
         return records
+
+    def update_match_fixture_meta(
+        self,
+        league_code: str,
+        match_date: str,
+        home_team: str,
+        away_team: str,
+        external_fixture_id: str | None = None,
+        referee: str | None = None,
+    ) -> int:
+        cur = self._exec(
+            """
+            UPDATE matches
+            SET external_fixture_id = COALESCE(?, external_fixture_id),
+                referee = COALESCE(?, referee)
+            WHERE league_code = ? AND match_date = ? AND home_team = ? AND away_team = ?
+            """,
+            (external_fixture_id, referee, league_code, match_date[:10], home_team, away_team),
+        )
+        self.conn.commit()
+        return cur.rowcount if hasattr(cur, "rowcount") else 0
+
+    def upsert_referee_profile(self, prof: dict[str, Any], commit: bool = True) -> None:
+        ts = datetime.now(timezone.utc).isoformat()
+        self._exec(
+            """
+            INSERT INTO referee_profiles (
+                referee_name, league_code, matches_count, avg_fouls, avg_yellow, avg_red, severity_index, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(referee_name) DO UPDATE SET
+                league_code = CASE WHEN excluded.league_code != '' THEN excluded.league_code ELSE referee_profiles.league_code END,
+                matches_count = excluded.matches_count,
+                avg_fouls = excluded.avg_fouls,
+                avg_yellow = excluded.avg_yellow,
+                avg_red = excluded.avg_red,
+                severity_index = excluded.severity_index,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(prof["referee_name"]),
+                str(prof.get("league_code", "")),
+                int(prof.get("matches_count", 0)),
+                float(prof.get("avg_fouls", 0.0)),
+                float(prof.get("avg_yellow", 0.0)),
+                float(prof.get("avg_red", 0.0)),
+                float(prof.get("severity_index", 0.0)),
+                ts,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def get_referee_profiles(self) -> dict[str, dict[str, Any]]:
+        rows = self._exec("SELECT * FROM referee_profiles").fetchall()
+        return {str(r["referee_name"]): dict(r) for r in rows}
+
+    def upsert_team_tactical_metrics(self, tm: dict[str, Any], commit: bool = True) -> None:
+        ts = datetime.now(timezone.utc).isoformat()
+        self._exec(
+            """
+            INSERT INTO team_tactical_metrics (
+                team_name, league_code, season, ppda, deep_completions,
+                shots_for_90, sot_for_90, shots_against_90, sot_against_90,
+                fouls_for_90, fouls_drawn_90, cards_for_90,
+                attack_rating, midfield_rating, defense_rating, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(team_name, league_code, season) DO UPDATE SET
+                ppda = excluded.ppda,
+                deep_completions = excluded.deep_completions,
+                shots_for_90 = excluded.shots_for_90,
+                sot_for_90 = excluded.sot_for_90,
+                shots_against_90 = excluded.shots_against_90,
+                sot_against_90 = excluded.sot_against_90,
+                fouls_for_90 = excluded.fouls_for_90,
+                fouls_drawn_90 = excluded.fouls_drawn_90,
+                cards_for_90 = excluded.cards_for_90,
+                attack_rating = excluded.attack_rating,
+                midfield_rating = excluded.midfield_rating,
+                defense_rating = excluded.defense_rating,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(tm["team_name"]),
+                str(tm.get("league_code", "")),
+                str(tm.get("season", "2627")),
+                float(tm.get("ppda", 10.0)),
+                float(tm.get("deep_completions", 0.0)),
+                float(tm.get("shots_for_90", 0.0)),
+                float(tm.get("sot_for_90", 0.0)),
+                float(tm.get("shots_against_90", 0.0)),
+                float(tm.get("sot_against_90", 0.0)),
+                float(tm.get("fouls_for_90", 0.0)),
+                float(tm.get("fouls_drawn_90", 0.0)),
+                float(tm.get("cards_for_90", 0.0)),
+                float(tm.get("attack_rating", 50.0)),
+                float(tm.get("midfield_rating", 50.0)),
+                float(tm.get("defense_rating", 50.0)),
+                ts,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def get_team_tactical_metrics(self, season: str | None = None) -> dict[str, dict[str, Any]]:
+        if season:
+            rows = self._exec(
+                "SELECT * FROM team_tactical_metrics WHERE season = ? ORDER BY updated_at ASC",
+                (season,),
+            ).fetchall()
+        else:
+            rows = self._exec(
+                "SELECT * FROM team_tactical_metrics ORDER BY season ASC, updated_at ASC"
+            ).fetchall()
+        return {str(r["team_name"]): dict(r) for r in rows}
+
+    def upsert_player_stats(self, pl: dict[str, Any], commit: bool = True) -> None:
+        ts = datetime.now(timezone.utc).isoformat()
+        self._exec(
+            """
+            INSERT INTO player_season_stats (
+                player_name, team_name, league_code, season, position,
+                appearances, minutes_played, shots_per90, sot_per90, xg_per90,
+                fouls_committed_per90, fouls_drawn_per90, yellow_per90, red_per90,
+                is_regular_starter, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(player_name, team_name, season) DO UPDATE SET
+                league_code = excluded.league_code,
+                position = excluded.position,
+                appearances = excluded.appearances,
+                minutes_played = excluded.minutes_played,
+                shots_per90 = excluded.shots_per90,
+                sot_per90 = CASE WHEN excluded.sot_per90 > 0 THEN excluded.sot_per90 ELSE player_season_stats.sot_per90 END,
+                xg_per90 = excluded.xg_per90,
+                fouls_committed_per90 = CASE WHEN excluded.fouls_committed_per90 > 0 THEN excluded.fouls_committed_per90 ELSE player_season_stats.fouls_committed_per90 END,
+                fouls_drawn_per90 = CASE WHEN excluded.fouls_drawn_per90 > 0 THEN excluded.fouls_drawn_per90 ELSE player_season_stats.fouls_drawn_per90 END,
+                yellow_per90 = excluded.yellow_per90,
+                red_per90 = excluded.red_per90,
+                is_regular_starter = excluded.is_regular_starter,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(pl["player_name"]),
+                str(pl["team_name"]),
+                str(pl.get("league_code", "")),
+                str(pl.get("season", "2627")),
+                str(pl.get("position", "M")),
+                int(pl.get("appearances", 0)),
+                int(pl.get("minutes_played", 0)),
+                float(pl.get("shots_per90", 0.0)),
+                float(pl.get("sot_per90", 0.0)),
+                float(pl.get("xg_per90", 0.0)),
+                float(pl.get("fouls_committed_per90", 0.0)),
+                float(pl.get("fouls_drawn_per90", 0.0)),
+                float(pl.get("yellow_per90", 0.0)),
+                float(pl.get("red_per90", 0.0)),
+                int(bool(pl.get("is_regular_starter", False))),
+                ts,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def get_players_for_team(self, team_name: str, min_minutes: int = 180) -> list[dict[str, Any]]:
+        rows = self._exec(
+            """
+            SELECT * FROM player_season_stats
+            WHERE team_name = ? AND minutes_played >= ?
+            ORDER BY season DESC, minutes_played DESC, shots_per90 DESC
+            """,
+            (team_name, min_minutes),
+        ).fetchall()
+        seen: set[str] = set()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            pname = str(r["player_name"])
+            if pname in seen:
+                continue
+            seen.add(pname)
+            out.append(dict(r))
+        return out
+
+    def save_prop_signals(self, signals: list[dict[str, Any]], model_version: str = "v2.1") -> int:
+        if not signals:
+            return 0
+        ts = datetime.now(timezone.utc).isoformat()
+        count = 0
+        for s in signals:
+            m_id = s.get("match_id")
+            if m_id is None:
+                continue
+            self._exec(
+                """
+                INSERT INTO prop_signals (
+                    match_id, created_at, prop_type, subject_name, line, selection,
+                    expected_mean, model_prob, min_fair_odds, rationale, model_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(m_id),
+                    ts,
+                    str(s["prop_type"]),
+                    str(s["subject_name"]),
+                    float(s["line"]),
+                    str(s["selection"]),
+                    float(s["expected_mean"]),
+                    float(s["model_prob"]),
+                    float(s["min_fair_odds"]),
+                    str(s.get("rationale", "")),
+                    model_version,
+                ),
+            )
+            count += 1
+        if count > 0:
+            self.conn.commit()
+        return count
 
 
 def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:

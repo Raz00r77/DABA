@@ -146,12 +146,16 @@ def build_weekly_pool_payload(
     radar: dict[str, Any] | None = None,
     tags_map: dict[str, list[str]] | None = None,
     min_match_date: str | None = None,
+    props_signals: list[dict[str, Any]] | None = None,
+    match_dossiers: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build complete weekly JSON payload consumed by Telegram bot webhook at 0 API cost."""
     reasons = reasons or {}
     radar = radar or {}
     tags_map = tags_map or {}
     badges: dict[str, str] = radar.get("match_badges", {})
+    props_signals = props_signals or []
+    match_dossiers = match_dossiers or {}
 
     if min_match_date:
         cutoff = str(min_match_date)[:10]
@@ -161,6 +165,14 @@ def build_weekly_pool_payload(
                 m for m in matches_summary
                 if not m.get("match_date") or str(m["match_date"])[:10] >= cutoff
             ]
+        props_signals = [
+            s for s in props_signals
+            if not s.get("match_date") or str(s["match_date"])[:10] >= cutoff
+        ]
+        match_dossiers = {
+            k: v for k, v in match_dossiers.items()
+            if not v.get("match_date") or str(v["match_date"])[:10] >= cutoff
+        }
 
     # 1. Best single value bets (bounded EV <= +25%)
     singles_raw = sorted(
@@ -266,6 +278,10 @@ def build_weekly_pool_payload(
         ),
     }
 
+    sorted_props = sorted(props_signals, key=lambda s: float(s.get("model_prob") or 0.0), reverse=True)
+    shots_props = [s for s in sorted_props if str(s.get("prop_type", "")).endswith("_SOT")][:12]
+    cards_props = [s for s in sorted_props if "CARD" in str(s.get("prop_type", ""))][:12]
+
     return {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "matches_count": len(matches_summary or []),
@@ -278,6 +294,12 @@ def build_weekly_pool_payload(
             "undervalued_teams": radar.get("undervalued_teams", []),
             "overperforming_teams": radar.get("overperforming_teams", []),
         },
+        "props": {
+            "shots": shots_props,
+            "cards": cards_props,
+            "all": sorted_props[:24],
+        },
+        "dossiers": match_dossiers,
         "matches": matches_summary or [],
     }
 

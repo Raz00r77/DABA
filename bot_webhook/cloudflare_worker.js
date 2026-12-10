@@ -417,6 +417,183 @@ function formatSlip(slip, stakeEur) {
   return lines.join("\n") + DISCLAIMER;
 }
 
+function renderRatingBar(val) {
+  const n = Math.max(1, Math.min(5, Math.round(Number(val || 50) / 20)));
+  return "🟦".repeat(n) + "⬜".repeat(5 - n);
+}
+
+function formatPropsView(pool, category = "ALL", leagueFilter = "ALL") {
+  const propsObj = pool.props || {};
+  const todayRome = getRomeDateStr();
+  let items = (propsObj.all || []).filter(
+    (s) => isFutureMatch(s, todayRome) && matchesLeagueFilter(s, leagueFilter)
+  );
+  if (category === "SHOTS") {
+    items = items.filter((s) => String(s.prop_type || "").endsWith("_SOT"));
+  } else if (category === "CARDS") {
+    items = items.filter((s) => String(s.prop_type || "").includes("CARD"));
+  }
+
+  const catTitles = { ALL: "Tutti i Mercati", SHOTS: "🎯 Tiri in Porta", CARDS: "🟨 Cartellini & Arbitro" };
+  const lfLabel = leagueFilter === "ALL" ? "Tutti i Campionati" : humanizeLeague(leagueFilter);
+  const lines = [
+    `🔬 <b>PLAYER &amp; TEAM PROPS — ${escapeHtml(catTitles[category] || category)}</b>`,
+    `<i>Filtro: ${escapeHtml(lfLabel)} · Solo gare future · Zero chiamate API extra</i>`,
+    "",
+  ];
+
+  if (!items.length) {
+    lines.push("⏳ Nessun segnale Player/Team Props disponibile con questo filtro al momento.");
+    lines.push("<i>Assicurati di aver eseguito l'ultimo Early Value Scan v2.1 su GitHub Actions.</i>");
+  } else {
+    items.slice(0, 7).forEach((s, idx) => {
+      const icon = String(s.prop_type || "").includes("CARD") ? "🟨" : "🎯";
+      const probPct = (Number(s.model_prob || 0) * 100).toFixed(0);
+      lines.push(
+        `${idx + 1}. ${icon} <b>${escapeHtml(s.selection)}</b>\n` +
+          `   ⚽ ${escapeHtml(s.match)} (${escapeHtml(humanizeLeague(s.league))} · ${escapeHtml(formatDateIt(s.match_date))})\n` +
+          `   🏷 Probabilità stimata: <b>${probPct}%</b> · Quota Min. ADM: <b>${Number(s.min_fair_odds).toFixed(2)}</b>\n` +
+          `   💬 <i>${escapeHtml(s.rationale)}</i>`
+      );
+    });
+  }
+  return lines.join("\n") + DISCLAIMER;
+}
+
+function propsKeyboard(category = "ALL", leagueFilter = "ALL") {
+  const cat = String(category || "ALL").toUpperCase();
+  const lf = String(leagueFilter || "ALL").toUpperCase();
+  const cBtn = (c, label) => ({ text: cat === c ? `✓ ${label}` : label, callback_data: `prop:${c}:${lf}` });
+  const lBtn = (code, label) => ({ text: lf === code ? `✓ ${label}` : label, callback_data: `prop:${cat}:${code}` });
+  return {
+    inline_keyboard: [
+      [cBtn("SHOTS", "🎯 Tiri in Porta"), cBtn("CARDS", "🟨 Cartellini"), cBtn("ALL", "🔥 Tutti")],
+      [lBtn("ALL", "🌍 Tutti"), lBtn("IT", "🇮🇹 Italia"), lBtn("EU", "🇪🇺 Esteri"), lBtn("CUPS", "🏆 Coppe")],
+    ],
+  };
+}
+
+function formatMatchPicker(pool) {
+  const todayRome = getRomeDateStr();
+  const dossiers = Object.values(pool.dossiers || {}).filter((d) => isFutureMatch(d, todayRome));
+  const fallbackMatches = (pool.matches || []).filter((m) => isFutureMatch(m, todayRome));
+  const list = dossiers.length ? dossiers : fallbackMatches;
+
+  if (!list.length) {
+    return {
+      text: "⏳ Nessun match futuro disponibile per l'analisi interattiva al momento.",
+      replyMarkup: undefined,
+    };
+  }
+
+  const lines = [
+    "🔎 <b>RADIOGRAFIA PARTITA — Seleziona un Match</b>",
+    "<i>Tocca una partita qui sotto per esplorare reparti (Attacco/Centrocampo/Difesa), tiratori e arbitro designato:</i>",
+    "",
+  ];
+  const rows = [];
+  list.slice(0, 8).forEach((m) => {
+    const mId = m.match_id;
+    const lg = humanizeLeague(m.league);
+    const dt = formatDateIt(m.match_date);
+    lines.push(`• (${escapeHtml(lg)} · ${escapeHtml(dt)}) <b>${escapeHtml(m.match)}</b>`);
+    rows.push([{ text: `⚽ ${m.match} (${lg})`, callback_data: `m:${mId}:ov` }]);
+  });
+  return {
+    text: lines.join("\n"),
+    replyMarkup: { inline_keyboard: rows },
+  };
+}
+
+function formatMatchDossierTab(pool, matchId, tab = "ov") {
+  const dossiers = pool.dossiers || {};
+  const d = dossiers[String(matchId)];
+  if (!d) {
+    return formatMatchPicker(pool);
+  }
+  const badges = (d.badges || []).length ? `\n🏷 ${d.badges.map(escapeHtml).join(" · ")}` : "";
+  const header =
+    `🔎 <b>${escapeHtml(d.match)}</b> (${escapeHtml(humanizeLeague(d.league))} · ${escapeHtml(formatDateIt(d.match_date))})` +
+    badges;
+
+  const lines = [header, ""];
+  if (tab === "ov") {
+    const depH = d.departments?.home || {};
+    const depA = d.departments?.away || {};
+    const p = d.probs || {};
+    lines.push("📊 <b>CONFRONTO REPARTI (Indice 0–100)</b>");
+    lines.push(
+      `🏠 <b>${escapeHtml(depH.team || "Casa")}</b>\n` +
+        `   Attacco: ${renderRatingBar(depH.attack)} <b>${depH.attack ?? 50}</b>\n` +
+        `   Centrocampo: ${renderRatingBar(depH.midfield)} <b>${depH.midfield ?? 50}</b> (PPDA ${depH.ppda ?? 10.5})\n` +
+        `   Difesa: ${renderRatingBar(depH.defense)} <b>${depH.defense ?? 50}</b>`
+    );
+    lines.push("");
+    lines.push(
+      `✈️ <b>${escapeHtml(depA.team || "Ospite")}</b>\n` +
+        `   Attacco: ${renderRatingBar(depA.attack)} <b>${depA.attack ?? 50}</b>\n` +
+        `   Centrocampo: ${renderRatingBar(depA.midfield)} <b>${depA.midfield ?? 50}</b> (PPDA ${depA.ppda ?? 10.5})\n` +
+        `   Difesa: ${renderRatingBar(depA.defense)} <b>${depA.defense ?? 50}</b>`
+    );
+    if (p.p1 !== undefined) {
+      lines.push(`\n⚖️ <b>Probabilità Esito:</b> 1: <b>${p.p1}%</b> · X: <b>${p.px}%</b> · 2: <b>${p.p2}%</b> | Over 2.5: <b>${p.po25}%</b>`);
+    }
+  } else if (tab === "sot") {
+    lines.push("🎯 <b>TIRI IN PORTA — SQUADRE &amp; PROTAGONISTI</b>");
+    const tProps = d.team_props || [];
+    if (tProps.length) {
+      tProps.forEach((tp) => {
+        lines.push(
+          `• <b>${escapeHtml(tp.selection)}</b> — Prob. <b>${(tp.model_prob * 100).toFixed(0)}%</b> (Min ADM: <b>${tp.min_fair_odds}</b>)`
+        );
+      });
+    } else {
+      lines.push("• Nessuna soglia squadra Over 3.5/4.5 sopra valore al momento.");
+    }
+    lines.push("\n👟 <b>Top Tiratori Probabili (SoT per 90'):</b>");
+    const shooters = d.top_shooters || [];
+    if (shooters.length) {
+      shooters.forEach((sh) => {
+        lines.push(
+          `• <b>${escapeHtml(sh.player)}</b> (${escapeHtml(sh.team)}) — ${sh.sot_per90} SoT/90' → Over ${sh.line} stimato al <b>${(sh.prob * 100).toFixed(0)}%</b> (Min ADM: ${sh.min_fair_odds})`
+        );
+      });
+    } else {
+      lines.push("• Dati tiratori individuali in aggiornamento al prossimo ingest Understat/API-Football.");
+    }
+  } else if (tab === "ref") {
+    const ref = d.referee || {};
+    const sev = Number(ref.severity_index || 0);
+    const sevTxt = sev >= 0.55 ? "Severo 🟨" : sev <= -0.55 ? "Permissivo 🟢" : "Nella media ⚖️";
+    lines.push("🟨 <b>ARBITRO &amp; DISCIPLINA MATCH</b>");
+    lines.push(`👨‍⚖️ Arbitro: <b>${escapeHtml(ref.name || "Non designato")}</b> (${sevTxt})`);
+    lines.push(`📊 Media storico arbitro: <b>${ref.avg_yellow ?? 4.2} gialli</b> · <b>${ref.avg_fouls ?? 24.0} falli/gara</b>`);
+    lines.push(`🔥 Cartellini attesi nel match: <b>${ref.expected_match_cards ?? 4.2} gialli</b>`);
+    lines.push("\n⚠️ <b>Giocatori a maggior rischio ammonizione:</b>");
+    const risks = d.card_risks || [];
+    if (risks.length) {
+      risks.forEach((rk) => {
+        lines.push(
+          `• <b>${escapeHtml(rk.player)}</b> (${escapeHtml(rk.team)}) — ${rk.yellow_per90} gialli/90' → Rischio <b>${(rk.prob * 100).toFixed(0)}%</b> (Min ADM: ${rk.min_fair_odds})`
+        );
+      });
+    } else {
+      lines.push("• Nessun profilo disciplinare estremo rilevato tra i titolari probabili.");
+    }
+  }
+
+  const tBtn = (t, label) => ({ text: tab === t ? `✓ ${label}` : label, callback_data: `m:${matchId}:${t}` });
+  return {
+    text: lines.join("\n") + DISCLAIMER,
+    replyMarkup: {
+      inline_keyboard: [
+        [tBtn("ov", "📊 Reparti"), tBtn("sot", "🎯 Tiri/Giocatori"), tBtn("ref", "🟨 Arbitro")],
+        [{ text: "⬅️ Altre Partite", callback_data: "m:list:0" }],
+      ],
+    },
+  };
+}
+
 function formatRadar(pool) {
   const radar = pool.radar || {};
   const lines = [
@@ -471,6 +648,183 @@ function formatRadar(pool) {
   return lines.join("\n") + DISCLAIMER;
 }
 
+function renderRatingBar(val) {
+  const n = Math.max(1, Math.min(5, Math.round(Number(val || 50) / 20)));
+  return "🟦".repeat(n) + "⬜".repeat(5 - n);
+}
+
+function formatPropsView(pool, category = "ALL", leagueFilter = "ALL") {
+  const propsObj = pool.props || {};
+  const todayRome = getRomeDateStr();
+  let items = (propsObj.all || []).filter(
+    (s) => isFutureMatch(s, todayRome) && matchesLeagueFilter(s, leagueFilter)
+  );
+  if (category === "SHOTS") {
+    items = items.filter((s) => String(s.prop_type || "").endsWith("_SOT"));
+  } else if (category === "CARDS") {
+    items = items.filter((s) => String(s.prop_type || "").includes("CARD"));
+  }
+
+  const catTitles = { ALL: "Tutti i Mercati", SHOTS: "🎯 Tiri in Porta", CARDS: "🟨 Cartellini & Arbitro" };
+  const lfLabel = leagueFilter === "ALL" ? "Tutti i Campionati" : humanizeLeague(leagueFilter);
+  const lines = [
+    `🔬 <b>PLAYER &amp; TEAM PROPS — ${escapeHtml(catTitles[category] || category)}</b>`,
+    `<i>Filtro: ${escapeHtml(lfLabel)} · Solo gare future · Zero chiamate API extra</i>`,
+    "",
+  ];
+
+  if (!items.length) {
+    lines.push("⏳ Nessun segnale Player/Team Props disponibile con questo filtro al momento.");
+    lines.push("<i>Assicurati di aver eseguito l'ultimo Early Value Scan v2.1 su GitHub Actions.</i>");
+  } else {
+    items.slice(0, 7).forEach((s, idx) => {
+      const icon = String(s.prop_type || "").includes("CARD") ? "🟨" : "🎯";
+      const probPct = (Number(s.model_prob || 0) * 100).toFixed(0);
+      lines.push(
+        `${idx + 1}. ${icon} <b>${escapeHtml(s.selection)}</b>\n` +
+          `   ⚽ ${escapeHtml(s.match)} (${escapeHtml(humanizeLeague(s.league))} · ${escapeHtml(formatDateIt(s.match_date))})\n` +
+          `   🏷 Probabilità stimata: <b>${probPct}%</b> · Quota Min. ADM: <b>${Number(s.min_fair_odds).toFixed(2)}</b>\n` +
+          `   💬 <i>${escapeHtml(s.rationale)}</i>`
+      );
+    });
+  }
+  return lines.join("\n") + DISCLAIMER;
+}
+
+function propsKeyboard(category = "ALL", leagueFilter = "ALL") {
+  const cat = String(category || "ALL").toUpperCase();
+  const lf = String(leagueFilter || "ALL").toUpperCase();
+  const cBtn = (c, label) => ({ text: cat === c ? `✓ ${label}` : label, callback_data: `prop:${c}:${lf}` });
+  const lBtn = (code, label) => ({ text: lf === code ? `✓ ${label}` : label, callback_data: `prop:${cat}:${code}` });
+  return {
+    inline_keyboard: [
+      [cBtn("SHOTS", "🎯 Tiri in Porta"), cBtn("CARDS", "🟨 Cartellini"), cBtn("ALL", "🔥 Tutti")],
+      [lBtn("ALL", "🌍 Tutti"), lBtn("IT", "🇮🇹 Italia"), lBtn("EU", "🇪🇺 Esteri"), lBtn("CUPS", "🏆 Coppe")],
+    ],
+  };
+}
+
+function formatMatchPicker(pool) {
+  const todayRome = getRomeDateStr();
+  const dossiers = Object.values(pool.dossiers || {}).filter((d) => isFutureMatch(d, todayRome));
+  const fallbackMatches = (pool.matches || []).filter((m) => isFutureMatch(m, todayRome));
+  const list = dossiers.length ? dossiers : fallbackMatches;
+
+  if (!list.length) {
+    return {
+      text: "⏳ Nessun match futuro disponibile per l'analisi interattiva al momento.",
+      replyMarkup: undefined,
+    };
+  }
+
+  const lines = [
+    "🔎 <b>RADIOGRAFIA PARTITA — Seleziona un Match</b>",
+    "<i>Tocca una partita qui sotto per esplorare reparti (Attacco/Centrocampo/Difesa), tiratori e arbitro designato:</i>",
+    "",
+  ];
+  const rows = [];
+  list.slice(0, 8).forEach((m) => {
+    const mId = m.match_id;
+    const lg = humanizeLeague(m.league);
+    const dt = formatDateIt(m.match_date);
+    lines.push(`• (${escapeHtml(lg)} · ${escapeHtml(dt)}) <b>${escapeHtml(m.match)}</b>`);
+    rows.push([{ text: `⚽ ${m.match} (${lg})`, callback_data: `m:${mId}:ov` }]);
+  });
+  return {
+    text: lines.join("\n"),
+    replyMarkup: { inline_keyboard: rows },
+  };
+}
+
+function formatMatchDossierTab(pool, matchId, tab = "ov") {
+  const dossiers = pool.dossiers || {};
+  const d = dossiers[String(matchId)];
+  if (!d) {
+    return formatMatchPicker(pool);
+  }
+  const badges = (d.badges || []).length ? `\n🏷 ${d.badges.map(escapeHtml).join(" · ")}` : "";
+  const header =
+    `🔎 <b>${escapeHtml(d.match)}</b> (${escapeHtml(humanizeLeague(d.league))} · ${escapeHtml(formatDateIt(d.match_date))})` +
+    badges;
+
+  const lines = [header, ""];
+  if (tab === "ov") {
+    const depH = d.departments?.home || {};
+    const depA = d.departments?.away || {};
+    const p = d.probs || {};
+    lines.push("📊 <b>CONFRONTO REPARTI (Indice 0–100)</b>");
+    lines.push(
+      `🏠 <b>${escapeHtml(depH.team || "Casa")}</b>\n` +
+        `   Attacco: ${renderRatingBar(depH.attack)} <b>${depH.attack ?? 50}</b>\n` +
+        `   Centrocampo: ${renderRatingBar(depH.midfield)} <b>${depH.midfield ?? 50}</b> (PPDA ${depH.ppda ?? 10.5})\n` +
+        `   Difesa: ${renderRatingBar(depH.defense)} <b>${depH.defense ?? 50}</b>`
+    );
+    lines.push("");
+    lines.push(
+      `✈️ <b>${escapeHtml(depA.team || "Ospite")}</b>\n` +
+        `   Attacco: ${renderRatingBar(depA.attack)} <b>${depA.attack ?? 50}</b>\n` +
+        `   Centrocampo: ${renderRatingBar(depA.midfield)} <b>${depA.midfield ?? 50}</b> (PPDA ${depA.ppda ?? 10.5})\n` +
+        `   Difesa: ${renderRatingBar(depA.defense)} <b>${depA.defense ?? 50}</b>`
+    );
+    if (p.p1 !== undefined) {
+      lines.push(`\n⚖️ <b>Probabilità Esito:</b> 1: <b>${p.p1}%</b> · X: <b>${p.px}%</b> · 2: <b>${p.p2}%</b> | Over 2.5: <b>${p.po25}%</b>`);
+    }
+  } else if (tab === "sot") {
+    lines.push("🎯 <b>TIRI IN PORTA — SQUADRE &amp; PROTAGONISTI</b>");
+    const tProps = d.team_props || [];
+    if (tProps.length) {
+      tProps.forEach((tp) => {
+        lines.push(
+          `• <b>${escapeHtml(tp.selection)}</b> — Prob. <b>${(tp.model_prob * 100).toFixed(0)}%</b> (Min ADM: <b>${tp.min_fair_odds}</b>)`
+        );
+      });
+    } else {
+      lines.push("• Nessuna soglia squadra Over 3.5/4.5 sopra valore al momento.");
+    }
+    lines.push("\n👟 <b>Top Tiratori Probabili (SoT per 90'):</b>");
+    const shooters = d.top_shooters || [];
+    if (shooters.length) {
+      shooters.forEach((sh) => {
+        lines.push(
+          `• <b>${escapeHtml(sh.player)}</b> (${escapeHtml(sh.team)}) — ${sh.sot_per90} SoT/90' → Over ${sh.line} stimato al <b>${(sh.prob * 100).toFixed(0)}%</b> (Min ADM: ${sh.min_fair_odds})`
+        );
+      });
+    } else {
+      lines.push("• Dati tiratori individuali in aggiornamento al prossimo ingest Understat/API-Football.");
+    }
+  } else if (tab === "ref") {
+    const ref = d.referee || {};
+    const sev = Number(ref.severity_index || 0);
+    const sevTxt = sev >= 0.55 ? "Severo 🟨" : sev <= -0.55 ? "Permissivo 🟢" : "Nella media ⚖️";
+    lines.push("🟨 <b>ARBITRO &amp; DISCIPLINA MATCH</b>");
+    lines.push(`👨‍⚖️ Arbitro: <b>${escapeHtml(ref.name || "Non designato")}</b> (${sevTxt})`);
+    lines.push(`📊 Media storico arbitro: <b>${ref.avg_yellow ?? 4.2} gialli</b> · <b>${ref.avg_fouls ?? 24.0} falli/gara</b>`);
+    lines.push(`🔥 Cartellini attesi nel match: <b>${ref.expected_match_cards ?? 4.2} gialli</b>`);
+    lines.push("\n⚠️ <b>Giocatori a maggior rischio ammonizione:</b>");
+    const risks = d.card_risks || [];
+    if (risks.length) {
+      risks.forEach((rk) => {
+        lines.push(
+          `• <b>${escapeHtml(rk.player)}</b> (${escapeHtml(rk.team)}) — ${rk.yellow_per90} gialli/90' → Rischio <b>${(rk.prob * 100).toFixed(0)}%</b> (Min ADM: ${rk.min_fair_odds})`
+        );
+      });
+    } else {
+      lines.push("• Nessun profilo disciplinare estremo rilevato tra i titolari probabili.");
+    }
+  }
+
+  const tBtn = (t, label) => ({ text: tab === t ? `✓ ${label}` : label, callback_data: `m:${matchId}:${t}` });
+  return {
+    text: lines.join("\n") + DISCLAIMER,
+    replyMarkup: {
+      inline_keyboard: [
+        [tBtn("ov", "📊 Reparti"), tBtn("sot", "🎯 Tiri/Giocatori"), tBtn("ref", "🟨 Arbitro")],
+        [{ text: "⬅️ Altre Partite", callback_data: "m:list:0" }],
+      ],
+    },
+  };
+}
+
 function formatHelp(savedStake) {
   return (
     "⚽ <b>GUIDA COMPLETA — Deep Analysis Betting Bot</b>\n" +
@@ -493,6 +847,8 @@ function formatHelp(savedStake) {
     "• 🔥 <b>SuperBomba</b> (9 eventi · alto moltiplicatore)\n" +
     "• 💎 <b>Jackpot</b> (12 eventi · multipla gigante)\n\n" +
     "📌 <b>3. ALTRI COMANDI UTILI</b>\n" +
+    "• <code>/props</code> — <b>Player &amp; Team Props</b>: Tiri in Porta, Cartellini e Arbitri con Quota Min. ADM.\n" +
+    "• <code>/match Milan</code> — <b>Radiografia interattiva</b> del match (Reparti, Tiratori e Arbitro).\n" +
     "• <code>/setbudget 5</code> — Salva la tua puntata predefinita in € (così non la riscrivi ogni volta).\n" +
     "• <code>/settimana 5</code> — Mostra tutte le schedine della settimana in un colpo solo.\n" +
     "• <code>/singole 10</code> — Migliori giocate <b>Singole +EV</b> (le più profittevoli nel lungo periodo).\n" +
@@ -762,6 +1118,33 @@ export default {
             });
           }
         } catch {}
+      } else if (data.startsWith("prop:") && chatId && msgId) {
+        const [, category, lfRaw] = data.split(":");
+        try {
+          const pool = await fetchJson(weeklyUrl);
+          await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
+            chat_id: chatId,
+            message_id: msgId,
+            text: formatPropsView(pool, category || "ALL", lfRaw || "ALL"),
+            parse_mode: "HTML",
+            reply_markup: propsKeyboard(category || "ALL", lfRaw || "ALL"),
+          });
+        } catch {}
+      } else if (data.startsWith("m:") && chatId && msgId) {
+        const [, targetId, tab] = data.split(":");
+        try {
+          const pool = await fetchJson(weeklyUrl);
+          const view = targetId === "list"
+            ? formatMatchPicker(pool)
+            : formatMatchDossierTab(pool, targetId, tab || "ov");
+          await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
+            chat_id: chatId,
+            message_id: msgId,
+            text: view.text,
+            parse_mode: "HTML",
+            reply_markup: view.replyMarkup,
+          });
+        } catch {}
       }
       return new Response("OK", { status: 200 });
     }
@@ -870,6 +1253,35 @@ export default {
       } else if (cmd === "/radar") {
         const pool = await fetchJson(weeklyUrl);
         reply = formatRadar(pool);
+      } else if (cmd === "/props") {
+        const pool = await fetchJson(weeklyUrl);
+        let category = "ALL";
+        let leagueFilter = "ALL";
+        for (const a of args) {
+          const low = a.toLowerCase();
+          if (["tiri", "sot", "shots"].includes(low)) category = "SHOTS";
+          else if (["cartellini", "gialli", "arbitri", "cards"].includes(low)) category = "CARDS";
+          else {
+            const lfMatch = normalizeLeagueFilter(a);
+            if (lfMatch) leagueFilter = lfMatch;
+          }
+        }
+        reply = formatPropsView(pool, category, leagueFilter);
+        replyMarkup = propsKeyboard(category, leagueFilter);
+      } else if (cmd === "/match") {
+        const pool = await fetchJson(weeklyUrl);
+        const query = args.join(" ").trim().toLowerCase();
+        const todayRome = getRomeDateStr();
+        const dossiers = Object.values(pool.dossiers || {}).filter((d) => isFutureMatch(d, todayRome));
+        let found = null;
+        if (query && dossiers.length) {
+          found = dossiers.find((d) => String(d.match || "").toLowerCase().includes(query));
+        }
+        const view = found
+          ? formatMatchDossierTab(pool, found.match_id, "ov")
+          : formatMatchPicker(pool);
+        reply = view.text;
+        replyMarkup = view.replyMarkup;
       } else if (cmd === "/ask") {
         const question = args.join(" ").trim();
         if (!question) {

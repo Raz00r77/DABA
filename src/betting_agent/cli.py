@@ -24,9 +24,15 @@ from betting_agent.ingestion.football_data import fetch_football_data_season
 from betting_agent.ingestion.odds_api import TheOddsApiClient
 from betting_agent.ingestion.proxy_xg import ProxyXGModel
 from betting_agent.ingestion.rss_news import fetch_team_news_snippets
-from betting_agent.ingestion.understat import fetch_understat_season_xg
+from betting_agent.ingestion.team_names import normalize_team_name
+from betting_agent.ingestion.understat import fetch_understat_season_bundle
 from betting_agent.ingestion.weather import fetch_stadium_weather
 from betting_agent.models.predictor import MatchPredictor, apply_market_shrinkage
+from betting_agent.models.props_model import (
+    build_referee_profiles,
+    build_team_department_metrics,
+    generate_match_props_and_profile,
+)
 from betting_agent.models.radar import compute_steam_divergence, compute_value_and_trap_radar
 from betting_agent.models.residual_ml import ResidualAlphaModel
 from betting_agent.strategy.meta_allocator import MetaAllocator
@@ -74,6 +80,8 @@ def cmd_init_db(store: BettingStore) -> None:
 def cmd_ingest_history(store: BettingStore) -> None:
     leagues = get_leagues_config(only_enabled=True)
     total_matches = 0
+    all_tactics: list[dict] = []
+    total_players = 0
     for lg in leagues:
         if not lg.seasons_to_fetch or not lg.football_data_code:
             continue
@@ -86,7 +94,9 @@ def cmd_ingest_history(store: BettingStore) -> None:
 
             if lg.has_real_xg and lg.understat_slug:
                 try:
-                    xg_rows = fetch_understat_season_xg(lg.understat_slug, season)
+                    xg_rows, tac_rows, player_rows = fetch_understat_season_bundle(
+                        lg.understat_slug, lg.code, season
+                    )
                     xg_map = {(x.match_date, x.home_team, x.away_team): x for x in xg_rows}
                     for r in records:
                         hit = xg_map.get((r.match_date, r.home_team, r.away_team))
@@ -94,6 +104,10 @@ def cmd_ingest_history(store: BettingStore) -> None:
                             r.home_xg = hit.home_xg
                             r.away_xg = hit.away_xg
                             r.is_proxy_xg = False
+                    all_tactics.extend(tac_rows)
+                    for pl in player_rows:
+                        store.upsert_player_stats(pl, commit=False)
+                        total_players += 1
                 except Exception as exc:
                     print(f"[WARN] Understat {lg.code} {season}: {exc}")
 
@@ -110,8 +124,20 @@ def cmd_ingest_history(store: BettingStore) -> None:
             if pred_xg:
                 store.update_match_proxy_xg(m["id"], pred_xg[0], pred_xg[1])
                 imputed += 1
+
+    # Refresh referee discipline profiles & team department ratings
+    ref_profiles = build_referee_profiles(all_matches)
+    for rp in ref_profiles:
+        store.upsert_referee_profile(rp, commit=False)
+    dept_metrics = build_team_department_metrics(all_matches, understat_tactics=all_tactics)
+    for dm in dept_metrics:
+        store.upsert_team_tactical_metrics(dm, commit=False)
+
     store.conn.commit()
-    print(f"[DONE] Total ingested: {total_matches} | Proxy-xG imputed: {imputed}")
+    print(
+        f"[DONE] Total ingested: {total_matches} | Proxy-xG: {imputed} | "
+        f"Refs: {len(ref_profiles)} | Team tactics: {len(dept_metrics)} | Players: {total_players}"
+    )
 
 
 def cmd_backtest(store: BettingStore, league_code: str = "ALL") -> None:
@@ -188,12 +214,45 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             except Exception as exc:
                 print(f"[WARN] Odds fetch failed for {lg.code}: {exc}")
 
+    # 1b. Optional budget-guarded API-Football upcoming fixtures for fixture_id + referee
+    has_af_key = isinstance(env.api_football_key, str) and bool(env.api_football_key.strip())
+    if has_af_key:
+        af_client = ApiFootballClient(env.api_football_key, store=store)
+        cur_year = datetime.now(timezone.utc).year
+        season_year = cur_year if datetime.now(timezone.utc).month >= 7 else cur_year - 1
+        for lg in get_leagues_config(only_enabled=True):
+            if not lg.api_football_id:
+                continue
+            try:
+                fixtures = af_client.fetch_upcoming_fixtures(lg.api_football_id, season_year, next_n=10)
+                for fx in fixtures:
+                    f_info = fx.get("fixture") or {}
+                    t_info = fx.get("teams") or {}
+                    fid = f_info.get("id")
+                    f_date = str(f_info.get("date") or "")[:10]
+                    ref = str(f_info.get("referee") or "").split(",")[0].strip() or None
+                    ht = normalize_team_name(str((t_info.get("home") or {}).get("name") or ""))
+                    at = normalize_team_name(str((t_info.get("away") or {}).get("name") or ""))
+                    if fid and f_date and ht and at:
+                        store.update_match_fixture_meta(
+                            lg.code, f_date, ht, at, external_fixture_id=str(fid), referee=ref
+                        )
+            except Exception as exc:
+                print(f"[WARN] API-Football fixtures failed for {lg.code}: {exc}")
+
     # 2. Fit quantitative model on finished matches
     finished = store.get_matches(status="FINISHED")
     scheduled = _deduplicate_scheduled_matches(store.get_matches(status="SCHEDULED"))
     if not scheduled:
         print("No scheduled matches with odds found.")
         return
+
+    ref_profiles_map = store.get_referee_profiles()
+    if not ref_profiles_map and finished:
+        ref_profiles_map = {r["referee_name"]: r for r in build_referee_profiles(finished)}
+    team_metrics_map = store.get_team_tactical_metrics()
+    if not team_metrics_map and finished:
+        team_metrics_map = {t["team_name"]: t for t in build_team_department_metrics(finished)}
 
     league_strengths = {lg.code: lg.league_strength for lg in get_leagues_config(only_enabled=False)}
     predictor = MatchPredictor(
@@ -214,6 +273,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
     all_candidates: list[BetCandidate] = []
     matches_summary: list[dict] = []
+    all_prop_signals: list[dict] = []
+    match_dossiers: dict[str, dict] = {}
     total_predictions = 0
     velocity_by_match: dict[int, dict] = {}
     scheduled_by_id = {int(m["id"]): m for m in scheduled}
@@ -267,20 +328,44 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         all_candidates.extend(
             extract_candidates(m, pred, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
         )
-        matches_summary.append(
-            {
-                "match_id": m_id,
-                "league": str(m["league_code"]),
-                "match_date": str(m["match_date"]),
-                "match": f"{m['home_team']} - {m['away_team']}",
-                "xg": f"{pred.expected_home_goals:.2f}-{pred.expected_away_goals:.2f}",
-                "prob_1": round(pred.prob_home * 100, 1),
-                "prob_x": round(pred.prob_draw * 100, 1),
-                "prob_2": round(pred.prob_away * 100, 1),
-                "prob_over25": round(pred.prob_over25 * 100, 1),
-            }
+        match_sum = {
+            "match_id": m_id,
+            "league": str(m["league_code"]),
+            "match_date": str(m["match_date"]),
+            "match": f"{m['home_team']} - {m['away_team']}",
+            "xg": f"{pred.expected_home_goals:.2f}-{pred.expected_away_goals:.2f}",
+            "prob_1": round(pred.prob_home * 100, 1),
+            "prob_x": round(pred.prob_draw * 100, 1),
+            "prob_2": round(pred.prob_away * 100, 1),
+            "prob_over25": round(pred.prob_over25 * 100, 1),
+        }
+        matches_summary.append(match_sum)
+
+        ref_name = str(m.get("referee") or "").strip()
+        ref_prof = ref_profiles_map.get(ref_name) if ref_name else None
+        h_players = store.get_players_for_team(str(m["home_team"]), min_minutes=180)
+        a_players = store.get_players_for_team(str(m["away_team"]), min_minutes=180)
+        props_out = generate_match_props_and_profile(
+            match_row=m,
+            home_metrics=team_metrics_map.get(str(m["home_team"])),
+            away_metrics=team_metrics_map.get(str(m["away_team"])),
+            home_players=h_players,
+            away_players=a_players,
+            referee_profile=ref_prof,
+            pred_summary={
+                "p1": match_sum["prob_1"],
+                "px": match_sum["prob_x"],
+                "p2": match_sum["prob_2"],
+                "po25": match_sum["prob_over25"],
+            },
         )
-    print(f"[DB TRACKING] Populated {total_odds_snapshots} odds_snapshots & {total_predictions} predictions")
+        all_prop_signals.extend(props_out["signals"])
+        match_dossiers[str(m_id)] = props_out["dossier"]
+    saved_props = store.save_prop_signals(all_prop_signals, model_version="v2.1")
+    print(
+        f"[DB TRACKING] Populated {total_odds_snapshots} odds_snapshots, "
+        f"{total_predictions} predictions & {saved_props} prop_signals"
+    )
 
     steam_info = compute_steam_divergence(all_candidates, velocity_by_match) if velocity_by_match else {"blocked_keys": set()}
     blocked_keys = steam_info["blocked_keys"]
@@ -326,6 +411,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         radar=radar_data,
         tags_map=tags_map,
         min_match_date=weekly_min_date,
+        props_signals=all_prop_signals,
+        match_dossiers=match_dossiers,
     )
     pool_path = save_weekly_pool(weekly_payload, output_dir="docs")
     rag_payload = build_rag_context(finished, scheduled)
@@ -363,7 +450,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         print("No +EV picks met the strict threshold today.")
         return
 
-    api_football = ApiFootballClient(env.api_football_key, store=store) if env.api_football_key else None
+    api_football = ApiFootballClient(env.api_football_key, store=store) if has_af_key else None
     injuries_checked = 0
     no_bet_published = 0
     for pick in portfolio[: cfg.agent.max_candidates_per_run]:
