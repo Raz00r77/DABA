@@ -116,6 +116,78 @@ class MetaAllocationConfig:
 
 
 @dataclass
+class RiskProfileConfig:
+    label: str = ""
+    min_odds: float = 1.18
+    max_odds: float = 1.50
+    min_ev: float = 0.025
+    max_ev: float = 0.25
+    min_prob: float = 0.62
+    min_legs: int = 1
+    max_legs: int = 2
+    max_stake_pct: float = 0.020
+    require_calibrated_league: bool = False
+    preferred_markets: list[str] = field(default_factory=list)
+
+
+def default_risk_profiles() -> dict[str, RiskProfileConfig]:
+    return {
+        "conservativo": RiskProfileConfig(
+            label="Conservativo (Safe · Basso Rischio)",
+            min_odds=1.18,
+            max_odds=1.50,
+            min_ev=0.025,
+            max_ev=0.25,
+            min_prob=0.62,
+            min_legs=1,
+            max_legs=2,
+            max_stake_pct=0.020,
+            require_calibrated_league=False,
+            preferred_markets=["DOUBLE_CHANCE", "DNB", "TOTALS", "1X2"],
+        ),
+        "equilibrato": RiskProfileConfig(
+            label="Equilibrato (Smart · Rischio Moderato)",
+            min_odds=1.45,
+            max_odds=2.20,
+            min_ev=0.020,
+            max_ev=0.25,
+            min_prob=0.45,
+            min_legs=2,
+            max_legs=4,
+            max_stake_pct=0.015,
+            require_calibrated_league=False,
+            preferred_markets=["1X2", "TOTALS", "DNB", "DOUBLE_CHANCE"],
+        ),
+        "aggressivo": RiskProfileConfig(
+            label="Aggressivo (Value · Rischio Medio-Alto)",
+            min_odds=2.00,
+            max_odds=3.50,
+            min_ev=0.035,
+            max_ev=0.25,
+            min_prob=0.28,
+            min_legs=1,
+            max_legs=4,
+            max_stake_pct=0.008,
+            require_calibrated_league=False,
+            preferred_markets=["1X2", "TOTALS", "DNB"],
+        ),
+        "bomba": RiskProfileConfig(
+            label="Bomba (High-Odds · Rischio Alto)",
+            min_odds=3.00,
+            max_odds=5.00,
+            min_ev=0.050,
+            max_ev=0.25,
+            min_prob=0.18,
+            min_legs=3,
+            max_legs=6,
+            max_stake_pct=0.004,
+            require_calibrated_league=True,
+            preferred_markets=["1X2", "TOTALS"],
+        ),
+    }
+
+
+@dataclass
 class StrategyConfig:
     model: ModelStrategyConfig = field(default_factory=ModelStrategyConfig)
     value_filter: ValueFilterConfig = field(default_factory=ValueFilterConfig)
@@ -126,6 +198,8 @@ class StrategyConfig:
     residual_ml: ResidualMLConfig = field(default_factory=ResidualMLConfig)
     meta_allocation: MetaAllocationConfig = field(default_factory=MetaAllocationConfig)
     league_overrides: dict[str, dict[str, float]] = field(default_factory=dict)
+    default_operating_mode: str = "mix"
+    risk_profiles: dict[str, RiskProfileConfig] = field(default_factory=default_risk_profiles)
 
 
 @dataclass
@@ -275,6 +349,14 @@ def get_leagues_config(only_enabled: bool = True) -> list[LeagueConfig]:
 @lru_cache(maxsize=1)
 def get_strategy_config() -> StrategyConfig:
     raw = _load_yaml(CONFIG_DIR / "strategy.yaml")
+    raw_profiles = raw.get("risk_profiles", {})
+    risk_profiles = default_risk_profiles()
+    if isinstance(raw_profiles, dict):
+        for name, item in raw_profiles.items():
+            if isinstance(item, dict):
+                risk_profiles[str(name).lower()] = RiskProfileConfig(**item)
+    op_mode = raw.get("operating_mode", {})
+    default_mode = str(op_mode.get("default", "mix")).lower() if isinstance(op_mode, dict) else "mix"
     return StrategyConfig(
         model=ModelStrategyConfig(**raw.get("model", {})),
         value_filter=ValueFilterConfig(**raw.get("value_filter", {})),
@@ -285,6 +367,8 @@ def get_strategy_config() -> StrategyConfig:
         residual_ml=ResidualMLConfig(**raw.get("residual_ml", {})),
         meta_allocation=MetaAllocationConfig(**raw.get("meta_allocation", {})),
         league_overrides=raw.get("league_overrides", {}),
+        default_operating_mode=default_mode,
+        risk_profiles=risk_profiles,
     )
 
 

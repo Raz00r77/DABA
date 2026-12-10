@@ -83,7 +83,12 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 - **Prima verifica locale (Serie A `I1` reale, 760 match `2425`+`2526` da Football-Data, warmup 150, solo stdlib senza `scipy`/Understat xG)**:
   - Market Baseline `Log-Loss 1X2`: `0.9683` | `v1.9.1`: `0.9989` (CLV `-5.14%`) | **`v2.0.1`**: **`0.9951`** (CLV **`-5.00%`**) -> **PASS vs v1.9.1**, evidenziando l'importanza di eseguire la validazione completa su GitHub Actions + Neon (con `scipy` L-BFGS-B, Understat xG + Proxy-xG e tutte e 6 le leghe).
 
-### `v2.1` — Apertura al Pubblico & Tier Free / VIP (Prossimo Milestone)
+### `v2.2` — 4 Profili di Rischio con Cut Soglie + Modalità `mix` + Best-Pick per Singola Partita
+- [x] **Configurazione centralizzata** (`config/strategy.yaml` + `RiskProfileConfig` in `config.py`): modalità predefinita `mix` + 4 profili configurabili (`conservativo` cap `1.50`, `equilibrato` `1.45–2.20`, `aggressivo` `2.00–3.50`, `bomba` `3.00–5.00` con `require_calibrated_league: true`).
+- [x] **Motore Profili Rigidi (`src/betting_agent/strategy/profiles.py`)**: `filter_candidates_by_profile`, `build_strict_profile_slip`, `select_best_pick_for_match` (zero fallback se nessun mercato rispetta i cut del profilo attivo) + `DOUBLE_CHANCE 12` proxy odds in `portfolio.py`.
+- [x] **Pipeline & Bot Interattivo**: `weekly_pool.json` esteso con `profiles_config`, `profile_slips`, `profile_singles` e `match_profile_picks` (mantenendo 100% compatibilità `mix`); bot Telegram aggiornato con `/schedina <profilo>`, `/singole <profilo>`, `/match <squadra> <profilo>`, 4° tab **`🏆 Giocata`** nel Dossier Match e pulsanti switcher `Mix ↔ Profili`.
+
+### `v2.3` — Apertura al Pubblico & Tier Free / VIP (Prossimo Milestone)
 - [ ] Rotazione completa chiavi API/DB prima del lancio pubblico.
 - [ ] Separazione accesso dati VIP (rimozione JSON pubblici o feed privato firmato) e link invito monouso per canale VIP.
 
@@ -105,3 +110,4 @@ Documento vivo per tracciare l'architettura attuale, i parametri quantitativi di
 | 2026-12-10 | `v2.0.2` | **UX Bot & Dedup Fix**: deduplicazione per chiave logica di partita, solo gare future (`match_date > oggi`), pulsante `➖ Rimuovi evento`, schedina discorsiva e filtro campionati (`Tutti/Italia/Esteri/Coppe`) | ✅ 44/44 test OK & Worker live |
 | 2026-12-10 | `v2.0.3` | **Real-Data Walk-Forward Validation Suite**: `validator.py`, comando CLI `validate-model`, workflow 1-click `.github/workflows/real_backtest.yml` con report su `$GITHUB_STEP_SUMMARY` e `docs/data/backtest_report.json` | ✅ 46/46 test OK & Bench Serie A (`PASS` vs `v1.9.1`) |
 | 2026-12-10 | `v2.1` | **Granular Metrics, Player Props & Interactive Explorer**: tabelle `referee_profiles`, `team_tactical_metrics`, `player_season_stats`, `prop_signals`; parser FD (`HF`/`AF`/`HR`/`AR`/`Referee`) & Understat (`teamsData`/`playersData`); `props_model.py` (`TEAM_SOT`, `PLAYER_SOT`, `MATCH_CARDS`, `PLAYER_CARD`); nuovi comandi bot `/props` e `/match` interattivo | ✅ 49/49 test OK & Worker live |
+| 2026-12-10 | `v2.2` | **4 Risk Profiles Engine & Best-Pick-Per-Match**: modalità `mix` (default) + 4 profili rigidi (`conservativo`, `equilibrato`, `aggressivo`, `bomba`) in `config/strategy.yaml` e `strategy/profiles.py` senza fallback; `select_best_pick_for_match`; `weekly_pool.json` esteso + bot `/schedina <profilo>`, `/singole <profilo>` e `/match <squadra> <profilo>` | ✅ 54/54 test OK & Worker live |

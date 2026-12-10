@@ -7,8 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from betting_agent.config import StrategyConfig, get_strategy_config
 from betting_agent.models.devig import compute_ev, min_acceptable_odds
 from betting_agent.strategy.portfolio import BetCandidate
+from betting_agent.strategy.profiles import build_profiles_payload
 
 
 def _candidate_key(leg: BetCandidate) -> str:
@@ -148,6 +150,7 @@ def build_weekly_pool_payload(
     min_match_date: str | None = None,
     props_signals: list[dict[str, Any]] | None = None,
     match_dossiers: dict[str, dict[str, Any]] | None = None,
+    cfg: StrategyConfig | None = None,
 ) -> dict[str, Any]:
     """Build complete weekly JSON payload consumed by Telegram bot webhook at 0 API cost."""
     reasons = reasons or {}
@@ -282,12 +285,27 @@ def build_weekly_pool_payload(
     shots_props = [s for s in sorted_props if str(s.get("prop_type", "")).endswith("_SOT")][:12]
     cards_props = [s for s in sorted_props if "CARD" in str(s.get("prop_type", ""))][:12]
 
+    strategy_cfg = cfg or get_strategy_config()
+    profiles_data = build_profiles_payload(
+        candidates,
+        cfg=strategy_cfg,
+        reasons=reasons,
+        badges=badges,
+        tags_map=tags_map,
+    )
+
     return {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "default_mode": profiles_data["default_mode"],
         "matches_count": len(matches_summary or []),
         "singles": singles,
         "presets": {k: v for k, v in presets.items() if v is not None},
         "ranked_candidates": ranked_candidates,
+        "calibrated_leagues": profiles_data["calibrated_leagues"],
+        "profiles_config": profiles_data["profiles_config"],
+        "profile_slips": profiles_data["profile_slips"],
+        "profile_singles": profiles_data["profile_singles"],
+        "match_profile_picks": profiles_data["match_profile_picks"],
         "radar": {
             "sharp_signals": radar.get("sharp_signals", []),
             "trap_alerts": radar.get("trap_alerts", []),

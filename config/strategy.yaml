@@ -104,3 +104,56 @@ league_overrides:
     defense_half_life_days: 230.0
     xg_blend_weight: 0.65
     min_ev_single: 0.035
+
+operating_mode:
+  default: "mix"                     # "mix" (comportamento attuale) | "profilo" (cut rigidi)
+
+risk_profiles:
+  conservativo:
+    label: "Conservativo (Safe · Basso Rischio)"
+    min_odds: 1.18
+    max_odds: 1.50
+    min_ev: 0.025
+    max_ev: 0.25
+    min_prob: 0.62
+    min_legs: 1
+    max_legs: 2
+    max_stake_pct: 0.020
+    require_calibrated_league: false
+    preferred_markets: ["DOUBLE_CHANCE", "DNB", "TOTALS", "1X2"]
+  equilibrato:
+    label: "Equilibrato (Smart · Rischio Moderato)"
+    min_odds: 1.45
+    max_odds: 2.20
+    min_ev: 0.020
+    max_ev: 0.25
+    min_prob: 0.45
+    min_legs: 2
+    max_legs: 4
+    max_stake_pct: 0.015
+    require_calibrated_league: false
+    preferred_markets: ["1X2", "TOTALS", "DNB", "DOUBLE_CHANCE"]
+  aggressivo:
+    label: "Aggressivo (Value · Rischio Medio-Alto)"
+    min_odds: 2.00
+    max_odds: 3.50
+    min_ev: 0.035
+    max_ev: 0.25
+    min_prob: 0.28
+    min_legs: 1
+    max_legs: 4
+    max_stake_pct: 0.008
+    require_calibrated_league: false
+    preferred_markets: ["1X2", "TOTALS", "DNB"]
+  bomba:
+    label: "Bomba (High-Odds · Rischio Alto)"
+    min_odds: 3.00
+    max_odds: 5.00
+    min_ev: 0.050
+    max_ev: 0.25
+    min_prob: 0.18
+    min_legs: 3
+    max_legs: 6
+    max_stake_pct: 0.004
+    require_calibrated_league: true
+    preferred_markets: ["1X2", "TOTALS"]

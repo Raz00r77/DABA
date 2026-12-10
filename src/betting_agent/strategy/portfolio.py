@@ -66,6 +66,10 @@ def extract_candidates(
         dc_x2 = round(1.0 / (1.0 / float(od) + 1.0 / float(oa)) * 0.96, 2)
         if dc_x2 > 1.05:
             market_odds.append(("DOUBLE_CHANCE", "X2", dc_x2))
+    if oh and oa and oh > 1.0 and oa > 1.0:
+        dc_12 = round(1.0 / (1.0 / float(oh) + 1.0 / float(oa)) * 0.96, 2)
+        if dc_12 > 1.05:
+            market_odds.append(("DOUBLE_CHANCE", "12", dc_12))
     # Derive Draw No Bet proxy odds when 1X2 odds exist
     if oh and od and float(oh) > 1.0 and float(od) > 1.05:
         dnb_h = round(float(oh) * (1.0 - 1.0 / float(od)) * 0.97, 2)
