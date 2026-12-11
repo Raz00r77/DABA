@@ -132,7 +132,7 @@ league_overrides:
 operating_mode:
   default: "mix"                     # "mix" (comportamento attuale) | "profilo" (cut rigidi)
   min_kickoff_hours: 1.0             # Include gare di oggi se iniziano almeno tra 1 ora
-  max_days_ahead: 10                 # Esclude gare troppo lontane (es. tra 3-4 settimane)
+  max_days_ahead: 7                  # Finestra massima di 7 giorni (evita gare troppo lontane)
 
 risk_profiles:
   conservativo:

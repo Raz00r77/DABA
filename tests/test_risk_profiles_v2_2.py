@@ -198,7 +198,7 @@ class TestRiskProfilesV22(unittest.TestCase):
         # Model minimum sample constraint remains strictly at 6 matches
         self.assertEqual(self.cfg.model.min_team_matches, 6)
         self.assertAlmostEqual(self.cfg.min_kickoff_hours, 1.0)
-        self.assertEqual(self.cfg.max_days_ahead, 10)
+        self.assertEqual(self.cfg.max_days_ahead, 7)
 
         now_utc = datetime(2026, 12, 11, 14, 0, tzinfo=timezone.utc)
         today_str = now_utc.strftime("%Y-%m-%d")
