@@ -515,6 +515,16 @@ class BettingStore:
             return cur
         return self.conn.execute(sql, params)
 
+    def _exec_many(self, sql: str, params_seq: list[tuple[Any, ...]]) -> None:
+        if not params_seq:
+            return
+        if self.backend == "postgres":
+            pg_sql = sql.replace("?", "%s")
+            with self.conn.cursor() as cur:
+                cur.executemany(pg_sql, params_seq)
+        else:
+            self.conn.executemany(sql, params_seq)
+
     def init_schema(self) -> None:
         if self.backend == "postgres":
             with self.conn.cursor() as cur:
@@ -728,6 +738,16 @@ class BettingStore:
         """Persist per-bookmaker odds quotes into odds_snapshots."""
         if not bookmaker_quotes:
             return 0
+        return self.save_odds_snapshots_batch([(match_id, bookmaker_quotes)], captured_at=captured_at)
+
+    def save_odds_snapshots_batch(
+        self,
+        items: list[tuple[int, dict[str, dict[str, float]]]],
+        captured_at: str | None = None,
+    ) -> int:
+        """Persist per-bookmaker odds quotes for multiple matches in a single batch."""
+        if not items:
+            return 0
         ts = captured_at or datetime.now(timezone.utc).isoformat()
         key_map = {
             "home": ("1X2", "HOME"),
@@ -736,24 +756,30 @@ class BettingStore:
             "over25": ("TOTALS", "OVER_2.5"),
             "under25": ("TOTALS", "UNDER_2.5"),
         }
-        inserted = 0
-        for bookmaker, quotes in bookmaker_quotes.items():
-            for raw_k, price in quotes.items():
-                mapped = key_map.get(raw_k)
-                if not mapped or not price or float(price) <= 1.0:
-                    continue
-                market, selection = mapped
-                self._exec(
-                    """
-                    INSERT INTO odds_snapshots (match_id, captured_at, bookmaker, market, selection, odds)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (match_id, ts, str(bookmaker), market, selection, float(price)),
-                )
-                inserted += 1
-        if inserted > 0:
-            self.conn.commit()
-        return inserted
+        rows_to_insert: list[tuple[Any, ...]] = []
+        for match_id, bookmaker_quotes in items:
+            if not bookmaker_quotes:
+                continue
+            for bookmaker, quotes in bookmaker_quotes.items():
+                for raw_k, price in quotes.items():
+                    mapped = key_map.get(raw_k)
+                    if not mapped or not price or float(price) <= 1.0:
+                        continue
+                    market, selection = mapped
+                    rows_to_insert.append(
+                        (int(match_id), ts, str(bookmaker), market, selection, float(price))
+                    )
+        if not rows_to_insert:
+            return 0
+        self._exec_many(
+            """
+            INSERT INTO odds_snapshots (match_id, captured_at, bookmaker, market, selection, odds)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            rows_to_insert,
+        )
+        self.conn.commit()
+        return len(rows_to_insert)
 
     def ensure_match_odds_snapshot(self, match_row: dict[str, Any]) -> int:
         """Snapshot best/sharp odds stored on a match row when no live bookmaker dict was just saved."""
@@ -797,9 +823,8 @@ class BettingStore:
             rows = self._exec("SELECT * FROM odds_snapshots ORDER BY captured_at ASC, id ASC").fetchall()
         return [dict(r) for r in rows]
 
-    def get_odds_velocity(self, match_id: int) -> dict[tuple[str, str], dict[str, Any]]:
-        """Compute opening-to-latest sharp odds velocity per (market, selection)."""
-        snaps = self.get_odds_snapshots(match_id=match_id)
+    @staticmethod
+    def _compute_velocity_from_snaps(snaps: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
         if not snaps:
             return {}
 
@@ -848,6 +873,37 @@ class BettingStore:
             }
         return result
 
+    def get_odds_velocity(self, match_id: int) -> dict[tuple[str, str], dict[str, Any]]:
+        """Compute opening-to-latest sharp odds velocity per (market, selection)."""
+        return self._compute_velocity_from_snaps(self.get_odds_snapshots(match_id=match_id))
+
+    def get_odds_velocities_bulk(
+        self, match_ids: list[int]
+    ) -> dict[int, dict[tuple[str, str], dict[str, Any]]]:
+        """Compute odds velocity for multiple matches using a single DB query."""
+        unique_ids = list(dict.fromkeys(int(m) for m in match_ids))
+        if not unique_ids:
+            return {}
+        placeholders = ", ".join("?" for _ in unique_ids)
+        rows = self._exec(
+            f"""
+            SELECT * FROM odds_snapshots
+            WHERE match_id IN ({placeholders})
+            ORDER BY match_id ASC, captured_at ASC, id ASC
+            """,
+            tuple(unique_ids),
+        ).fetchall()
+        by_match: dict[int, list[dict[str, Any]]] = {}
+        for r in rows:
+            d = dict(r)
+            by_match.setdefault(int(d["match_id"]), []).append(d)
+        out: dict[int, dict[tuple[str, str], dict[str, Any]]] = {}
+        for m_id, snaps in by_match.items():
+            vel = self._compute_velocity_from_snaps(snaps)
+            if vel:
+                out[m_id] = vel
+        return out
+
     def save_prediction(
         self,
         match_id: int,
@@ -880,6 +936,43 @@ class BettingStore:
         pred_id = int(cur.fetchone()["id"])
         self.conn.commit()
         return pred_id
+
+    def save_predictions_batch(
+        self,
+        items: list[tuple[int, Any]],
+        model_version: str = "v1.8",
+    ) -> int:
+        """Persist multiple MatchPrediction rows in a single batch."""
+        if not items:
+            return 0
+        ts = datetime.now(timezone.utc).isoformat()
+        rows_to_insert = [
+            (
+                int(match_id),
+                ts,
+                model_version,
+                float(pred.prob_home),
+                float(pred.prob_draw),
+                float(pred.prob_away),
+                float(pred.prob_over25),
+                float(pred.prob_btts_yes),
+                float(pred.expected_home_goals),
+                float(pred.expected_away_goals),
+            )
+            for match_id, pred in items
+        ]
+        self._exec_many(
+            """
+            INSERT INTO predictions (
+                match_id, created_at, model_version,
+                prob_home, prob_draw, prob_away, prob_over25, prob_btts,
+                expected_home_goals, expected_away_goals
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows_to_insert,
+        )
+        self.conn.commit()
+        return len(rows_to_insert)
 
     def get_predictions(self, match_id: int | None = None) -> list[dict[str, Any]]:
         if match_id is not None:
@@ -1407,18 +1500,12 @@ class BettingStore:
         if not signals:
             return 0
         ts = datetime.now(timezone.utc).isoformat()
-        count = 0
+        rows_to_insert: list[tuple[Any, ...]] = []
         for s in signals:
             m_id = s.get("match_id")
             if m_id is None:
                 continue
-            self._exec(
-                """
-                INSERT INTO prop_signals (
-                    match_id, created_at, prop_type, subject_name, line, selection,
-                    expected_mean, model_prob, min_fair_odds, rationale, model_version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+            rows_to_insert.append(
                 (
                     int(m_id),
                     ts,
@@ -1431,12 +1518,21 @@ class BettingStore:
                     float(s["min_fair_odds"]),
                     str(s.get("rationale", "")),
                     model_version,
-                ),
+                )
             )
-            count += 1
-        if count > 0:
-            self.conn.commit()
-        return count
+        if not rows_to_insert:
+            return 0
+        self._exec_many(
+            """
+            INSERT INTO prop_signals (
+                match_id, created_at, prop_type, subject_name, line, selection,
+                expected_mean, model_prob, min_fair_odds, rationale, model_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows_to_insert,
+        )
+        self.conn.commit()
+        return len(rows_to_insert)
 
 
 def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:

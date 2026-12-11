@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from betting_agent.agent.deep_analyst import (
     analyze_pick_with_agent,
@@ -192,6 +194,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                 continue
             try:
                 quotes = odds_client.fetch_league_odds(lg.odds_api_key, lg.code)
+                league_snapshots: list[tuple[int, dict[str, dict[str, float]]]] = []
                 for q in quotes:
                     m_id = store.upsert_match(
                         MatchRecord(
@@ -213,8 +216,10 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                     )
                     if q.commence_time:
                         kickoff_by_match_id[m_id] = str(q.commence_time)
-                    total_odds_snapshots += store.save_odds_snapshots(m_id, q.bookmaker_quotes)
+                    if q.bookmaker_quotes:
+                        league_snapshots.append((m_id, q.bookmaker_quotes))
                     snapshotted_match_ids.add(m_id)
+                total_odds_snapshots += store.save_odds_snapshots_batch(league_snapshots)
             except Exception as exc:
                 print(f"[WARN] Odds fetch failed for {lg.code}: {exc}")
 
@@ -279,19 +284,52 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     matches_summary: list[dict] = []
     all_prop_signals: list[dict] = []
     match_dossiers: dict[str, dict] = {}
-    total_predictions = 0
-    velocity_by_match: dict[int, dict] = {}
+    predictions_to_save: list[tuple[int, Any]] = []
     scheduled_by_id = {int(m["id"]): m for m in scheduled}
+    scheduled_ids = list(scheduled_by_id.keys())
+
+    # Batch synthetic snapshots for scheduled matches not just snapshotted from live odds
+    missing_snap_items: list[tuple[int, dict[str, dict[str, float]]]] = []
+    for m in scheduled:
+        m_id = int(m["id"])
+        if m_id in snapshotted_match_ids:
+            continue
+        synthetic: dict[str, dict[str, float]] = {}
+        best_map = {
+            k: float(m[col])
+            for col, k in (
+                ("odds_home", "home"),
+                ("odds_draw", "draw"),
+                ("odds_away", "away"),
+                ("odds_over25", "over25"),
+                ("odds_under25", "under25"),
+            )
+            if m.get(col) and float(m[col]) > 1.0
+        }
+        if best_map:
+            synthetic["market_best"] = best_map
+        sharp_map = {
+            k: float(m[col])
+            for col, k in (
+                ("sharp_home", "home"),
+                ("sharp_draw", "draw"),
+                ("sharp_away", "away"),
+            )
+            if m.get(col) and float(m[col]) > 1.0
+        }
+        if sharp_map:
+            synthetic["pinnacle"] = sharp_map
+        if synthetic:
+            missing_snap_items.append((m_id, synthetic))
+    if missing_snap_items:
+        total_odds_snapshots += store.save_odds_snapshots_batch(missing_snap_items)
+
+    velocity_by_match = store.get_odds_velocities_bulk(scheduled_ids)
     scheduled_teams = [str(m["home_team"]) for m in scheduled] + [str(m["away_team"]) for m in scheduled]
     players_by_team = store.get_players_by_teams(scheduled_teams, min_minutes=180)
 
     for m in scheduled:
         m_id = int(m["id"])
-        if m_id not in snapshotted_match_ids:
-            total_odds_snapshots += store.ensure_match_odds_snapshot(m)
-        vel = store.get_odds_velocity(m_id)
-        if vel:
-            velocity_by_match[m_id] = vel
 
         if not predictor.has_sufficient_history(
             str(m["home_team"]),
@@ -328,8 +366,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             m,
             market_weight=cfg.model.market_shrinkage_weight,
         )
-        store.save_prediction(m_id, pred, model_version="v2.0")
-        total_predictions += 1
+        predictions_to_save.append((m_id, pred))
 
         extracted = extract_candidates(m, pred, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
         ko_str = kickoff_by_match_id.get(m_id, "")
@@ -373,6 +410,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         props_out["dossier"]["kickoff_time"] = ko_str
         all_prop_signals.extend(props_out["signals"])
         match_dossiers[str(m_id)] = props_out["dossier"]
+    total_predictions = store.save_predictions_batch(predictions_to_save, model_version="v2.0")
     saved_props = store.save_prop_signals(all_prop_signals, model_version="v2.1")
     print(
         f"[DB TRACKING] Populated {total_odds_snapshots} odds_snapshots, "
@@ -394,13 +432,20 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         velocity_by_match=velocity_by_match,
     )
     weather_by_match: dict[int, str] = {}
-    for m in scheduled:
-        try:
-            w = fetch_stadium_weather(str(m["home_team"]))
-            if w:
-                weather_by_match[int(m["id"])] = w.summary
-        except Exception:
-            continue
+    candidate_match_ids = {c.match_id for c in filtered_candidates}
+    weather_targets = [m for m in scheduled if int(m["id"]) in candidate_match_ids]
+    if weather_targets:
+        def _fetch_w(match_row: dict) -> tuple[int, str | None]:
+            try:
+                w = fetch_stadium_weather(str(match_row["home_team"]))
+                return int(match_row["id"]), (w.summary if w else None)
+            except Exception:
+                return int(match_row["id"]), None
+
+        with ThreadPoolExecutor(max_workers=min(6, len(weather_targets))) as pool:
+            for mid, summary in pool.map(_fetch_w, weather_targets):
+                if summary:
+                    weather_by_match[mid] = summary
 
     insights = generate_batch_leg_insights(
         filtered_candidates,
