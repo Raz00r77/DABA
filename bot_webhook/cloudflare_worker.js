@@ -563,9 +563,11 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
   legs.forEach((lg, idx) => {
     const vs = states[idx];
     const scoreStr = lg.result_score ? ` (<b>${escapeHtml(String(lg.result_score))}</b>)` : vs.live ? " <i>(LIVE)</i>" : "";
+    const dtStr = formatDateIt(lg.match_date, lg.kickoff_time);
+    const dtTag = dtStr ? ` · <i>${escapeHtml(dtStr)}</i>` : "";
     const sel = escapeHtml(shortSelection(lg.market, lg.selection));
     lines.push(
-      `${idx + 1}. ${vs.icon} <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr} · <code>${sel}</code> @ <b>${Number(lg.odds).toFixed(2)}</b>`
+      `${idx + 1}. ${vs.icon} <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr}${dtTag} · <code>${sel}</code> @ <b>${Number(lg.odds).toFixed(2)}</b>`
     );
   });
 
