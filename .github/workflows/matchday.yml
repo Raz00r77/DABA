@@ -5,6 +5,10 @@ on:
     - cron: "30 9 * * 6,0,1" # Sabato, Domenica, Lunedì alle 09:30 UTC
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   matchday-analysis:
     runs-on: ubuntu-latest
@@ -37,5 +41,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add docs/data/weekly_pool.json docs/data/rag_context.json
-          git diff --staged --quiet || git commit -m "chore: update matchday weekly pool and rag context"
-          git push
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update matchday weekly pool and rag context"
+            for i in 1 2 3; do
+              if git pull --rebase -X theirs origin main && git push origin main; then
+                break
+              fi
+              if [ "$i" -lt 3 ]; then sleep 3; else exit 1; fi
+            done
+          fi

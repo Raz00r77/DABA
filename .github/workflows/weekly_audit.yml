@@ -6,6 +6,10 @@ on:
     - cron: "0 7 1 * *"   # Il 1° del mese alle 07:00 UTC (Audit Matematico Mensile)
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   weekly-and-monthly-audit:
     runs-on: ubuntu-latest
@@ -44,5 +48,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add docs/data/monthly_audit.json
-          git diff --staged --quiet || git commit -m "chore: monthly math audit report"
-          git push
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: monthly math audit report"
+            for i in 1 2 3; do
+              if git pull --rebase -X theirs origin main && git push origin main; then
+                break
+              fi
+              if [ "$i" -lt 3 ]; then sleep 3; else exit 1; fi
+            done
+          fi

@@ -17,6 +17,10 @@ on:
         required: false
         default: false
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   real-backtest:
     runs-on: ubuntu-latest
@@ -50,5 +54,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add docs/data/backtest_report.json
-          git diff --staged --quiet || git commit -m "chore: update real-data walk-forward validation report"
-          git push
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update real-data walk-forward validation report"
+            for i in 1 2 3; do
+              if git pull --rebase -X theirs origin main && git push origin main; then
+                break
+              fi
+              if [ "$i" -lt 3 ]; then sleep 3; else exit 1; fi
+            done
+          fi
