@@ -471,11 +471,14 @@ function formatMySlipsView(kpi, pageData, tab = "open") {
 
   const rows = [];
   if (pageData.items.length) {
+    lines.push("\n👇 <i>Tocca una schedina per vedere gli eventi in sintesi:</i>");
     const viewBtns = pageData.items.map((s) => ({
-      text: `🔎 #${s.id}`,
+      text: `📋 #${s.id} (${Number(s.legs_total || 0)} ev.)`,
       callback_data: `ms:view:${s.id}:${tab}:${pageData.page}`,
     }));
-    rows.push(viewBtns);
+    for (let i = 0; i < viewBtns.length; i += 3) {
+      rows.push(viewBtns.slice(i, i + 3));
+    }
   }
   if (pageData.totalPages > 1) {
     const navRow = [];
@@ -496,6 +499,19 @@ function formatMySlipsView(kpi, pageData, tab = "open") {
   return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
 }
 
+function shortSelection(market, selection) {
+  const m = String(market || "").toUpperCase();
+  const s = String(selection || "").toUpperCase();
+  if (m === "1X2") return s === "HOME" ? "1" : s === "DRAW" ? "X" : s === "AWAY" ? "2" : s;
+  if (m === "DOUBLE_CHANCE") return s;
+  if (m === "DNB") return s === "HOME" ? "DNB 1" : s === "AWAY" ? "DNB 2" : `DNB ${s}`;
+  if (m === "TOTALS") return s.replace("_", " ").replace("OVER", "Over").replace("UNDER", "Under");
+  if (m === "BTTS") return s === "YES" ? "GG" : "NG";
+  if (m === "MULTIGOL") return `MG ${s.replace("_", "-")}`;
+  if (m === "COMBO") return s.replace("_", "+");
+  return `${m} ${s}`.trim();
+}
+
 function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
   const st = String(slip.status || "OPEN").toUpperCase();
   const stLabel = st === "WON" ? "✅ VINTA" : st === "LOST" ? "❌ PERSA" : st === "VOID" ? "⚪ RIMBORSATA" : "🟢 APERTA";
@@ -505,13 +521,13 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
   const pot = Number(slip.potential_payout || 0);
   const pnl = Number(slip.pnl_eur || 0);
 
+  const summaryLine = st === "OPEN"
+    ? `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 🏆 Pot. <b>${pot.toFixed(2)}€</b>`
+    : `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 💰 Netto: <b>${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}€</b>`;
+
   const lines = [
-    `🎟 <b>SCHEDINA #${slip.id}</b> · ${stLabel}`,
-    `🎯 Profilo: <b>${prof}</b> · Data: <code>${escapeHtml(String(slip.created_at || "").slice(0, 10))}</code>`,
-    `💵 Puntata: <b>${stake.toFixed(2)} €</b> · Quota: <b>${odds.toFixed(2)}</b>`,
-    st === "OPEN"
-      ? `🏆 Vincita potenziale: <b>${pot.toFixed(2)} €</b>`
-      : `💰 Esito netto: <b>${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} €</b>`,
+    `🎟 <b>#${slip.id}</b> · ${stLabel} · <b>${prof}</b>`,
+    summaryLine,
     "━━━━━━━━━━━━━━━━━━━━",
   ];
 
@@ -520,14 +536,9 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
     const lst = String(lg.status || "PENDING").toUpperCase();
     const ic = iconMap[lst] || "⏳";
     const scoreStr = lg.result_score ? ` (<b>${escapeHtml(String(lg.result_score))}</b>)` : "";
-    const selLabel = humanizeSelection({
-      market: lg.market,
-      selection: lg.selection,
-      match: `${lg.home_team} - ${lg.away_team}`,
-    });
+    const sel = escapeHtml(shortSelection(lg.market, lg.selection));
     lines.push(
-      `${idx + 1}. ${ic} <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr}\n` +
-        `   <i>${escapeHtml(humanizeLeague(lg.league_code))} · ${escapeHtml(formatDateIt(lg.match_date))}</i> · ${selLabel} @ <b>${Number(lg.odds).toFixed(2)}</b>`
+      `${idx + 1}. ${ic} <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr} · <code>${sel}</code> @ <b>${Number(lg.odds).toFixed(2)}</b>`
     );
   });
 
