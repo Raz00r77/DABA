@@ -137,6 +137,440 @@ async function saveUserDefaultStake(env, userId, username, amount) {
   return Boolean(data);
 }
 
+// ── User Slips Bet Tracker (Neon PostgreSQL · v2.3) ─────────────────────────
+let _userSlipsSchemaReady = false;
+
+async function ensureUserSlipsSchema(env) {
+  if (_userSlipsSchemaReady || !env.DATABASE_URL) return;
+  await neonQuery(
+    env,
+    `CREATE TABLE IF NOT EXISTS user_slips (
+      id SERIAL PRIMARY KEY,
+      telegram_user_id TEXT NOT NULL,
+      user_display_name TEXT NOT NULL DEFAULT '',
+      chat_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'mix',
+      profile_name TEXT NOT NULL DEFAULT 'mix',
+      stake_eur DOUBLE PRECISION NOT NULL,
+      total_odds DOUBLE PRECISION NOT NULL,
+      effective_odds DOUBLE PRECISION NOT NULL,
+      potential_payout DOUBLE PRECISION NOT NULL,
+      pnl_eur DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+      status TEXT NOT NULL DEFAULT 'OPEN',
+      settled_at TEXT,
+      notified_at TEXT
+    )`
+  );
+  await neonQuery(
+    env,
+    `CREATE TABLE IF NOT EXISTS user_slip_legs (
+      id SERIAL PRIMARY KEY,
+      slip_id INTEGER NOT NULL REFERENCES user_slips(id) ON DELETE CASCADE,
+      match_id INTEGER,
+      league_code TEXT NOT NULL DEFAULT '',
+      match_date TEXT NOT NULL DEFAULT '',
+      home_team TEXT NOT NULL,
+      away_team TEXT NOT NULL,
+      market TEXT NOT NULL,
+      selection TEXT NOT NULL,
+      odds DOUBLE PRECISION NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      result_score TEXT
+    )`
+  );
+  _userSlipsSchemaReady = true;
+}
+
+function parseLegTeams(leg) {
+  if (leg.home_team && leg.away_team) {
+    return { home: String(leg.home_team), away: String(leg.away_team) };
+  }
+  const raw = String(leg.match || "");
+  if (raw.includes(" - ")) {
+    const [h, ...rest] = raw.split(" - ");
+    return { home: h.trim(), away: rest.join(" - ").trim() };
+  }
+  if (raw.includes(" vs ")) {
+    const [h, ...rest] = raw.split(" vs ");
+    return { home: h.trim(), away: rest.join(" vs ").trim() };
+  }
+  return { home: raw.trim(), away: "" };
+}
+
+async function saveUserSlip(env, { userId, displayName, chatId, mode, profileName, stakeEur, legs }) {
+  if (!userId || !env.DATABASE_URL || !Array.isArray(legs) || !legs.length) return null;
+  await ensureUserSlipsSchema(env);
+  let totalOdds = 1.0;
+  for (const lg of legs) {
+    totalOdds *= Math.max(1.01, Number(lg.odds) || 1.01);
+  }
+  totalOdds = Number(totalOdds.toFixed(2));
+  const stake = Number(Math.max(0.5, Number(stakeEur) || 5).toFixed(2));
+  const payout = Number((stake * totalOdds).toFixed(2));
+  const nowIso = new Date().toISOString();
+
+  const ins = await neonQuery(
+    env,
+    `INSERT INTO user_slips (
+      telegram_user_id, user_display_name, chat_id, created_at,
+      mode, profile_name, stake_eur, total_odds, effective_odds,
+      potential_payout, pnl_eur, status
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0.0, 'OPEN')
+    RETURNING id`,
+    [
+      String(userId),
+      String(displayName || "Utente"),
+      String(chatId),
+      nowIso,
+      String(mode || "mix"),
+      String(profileName || mode || "mix"),
+      stake,
+      totalOdds,
+      totalOdds,
+      payout,
+    ]
+  );
+  const slipId = Number(ins?.rows?.[0]?.id || 0);
+  if (!slipId) return null;
+
+  const placeholders = [];
+  const params = [];
+  let idx = 1;
+  for (const lg of legs) {
+    const { home, away } = parseLegTeams(lg);
+    placeholders.push(
+      `($${idx}, $${idx + 1}, $${idx + 2}, $${idx + 3}, $${idx + 4}, $${idx + 5}, $${idx + 6}, $${idx + 7}, $${idx + 8}, 'PENDING')`
+    );
+    params.push(
+      slipId,
+      lg.match_id != null ? Number(lg.match_id) : null,
+      String(lg.league || lg.league_code || ""),
+      String(lg.match_date || "").slice(0, 10),
+      home,
+      away,
+      String(lg.market || ""),
+      String(lg.selection || ""),
+      Number((Number(lg.odds) || 1.01).toFixed(3))
+    );
+    idx += 9;
+  }
+  await neonQuery(
+    env,
+    `INSERT INTO user_slip_legs (
+      slip_id, match_id, league_code, match_date,
+      home_team, away_team, market, selection, odds, status
+    ) VALUES ${placeholders.join(", ")}`,
+    params
+  );
+  return { id: slipId, totalOdds, payout, stake, legsCount: legs.length };
+}
+
+async function getUserSlipsKpi(env, userId) {
+  const empty = {
+    openCount: 0,
+    wonCount: 0,
+    lostCount: 0,
+    voidCount: 0,
+    settledCount: 0,
+    winRate: 0,
+    openExposure: 0,
+    settledStaked: 0,
+    totalStaked: 0,
+    netPnl: 0,
+    roiPct: 0,
+    byProfile: [],
+  };
+  if (!userId || !env.DATABASE_URL) return empty;
+  await ensureUserSlipsSchema(env);
+  const agg = await neonQuery(
+    env,
+    `SELECT status,
+            COUNT(*)::int AS cnt,
+            COALESCE(SUM(stake_eur), 0)::float AS staked,
+            COALESCE(SUM(pnl_eur), 0)::float AS pnl
+     FROM user_slips
+     WHERE telegram_user_id = $1
+     GROUP BY status`,
+    [String(userId)]
+  );
+  const kpi = { ...empty, byProfile: [] };
+  for (const r of agg?.rows || []) {
+    const st = String(r.status || "").toUpperCase();
+    const cnt = Number(r.cnt || 0);
+    const staked = Number(r.staked || 0);
+    const pnl = Number(r.pnl || 0);
+    kpi.totalStaked += staked;
+    if (st === "OPEN") {
+      kpi.openCount += cnt;
+      kpi.openExposure += staked;
+    } else if (st === "WON") {
+      kpi.wonCount += cnt;
+      kpi.settledStaked += staked;
+      kpi.netPnl += pnl;
+    } else if (st === "LOST") {
+      kpi.lostCount += cnt;
+      kpi.settledStaked += staked;
+      kpi.netPnl += pnl;
+    } else if (st === "VOID") {
+      kpi.voidCount += cnt;
+    }
+  }
+  kpi.settledCount = kpi.wonCount + kpi.lostCount + kpi.voidCount;
+  const decided = kpi.wonCount + kpi.lostCount;
+  kpi.winRate = decided > 0 ? (kpi.wonCount / decided) * 100 : 0;
+  kpi.roiPct = kpi.settledStaked > 0 ? (kpi.netPnl / kpi.settledStaked) * 100 : 0;
+
+  const profRes = await neonQuery(
+    env,
+    `SELECT profile_name,
+            COUNT(*)::int AS total,
+            SUM(CASE WHEN status = 'OPEN' THEN 1 ELSE 0 END)::int AS open_cnt,
+            SUM(CASE WHEN status = 'WON' THEN 1 ELSE 0 END)::int AS won_cnt,
+            SUM(CASE WHEN status = 'LOST' THEN 1 ELSE 0 END)::int AS lost_cnt,
+            COALESCE(SUM(CASE WHEN status IN ('WON','LOST') THEN stake_eur ELSE 0 END), 0)::float AS settled_staked,
+            COALESCE(SUM(CASE WHEN status IN ('WON','LOST') THEN pnl_eur ELSE 0 END), 0)::float AS net_pnl
+     FROM user_slips
+     WHERE telegram_user_id = $1
+     GROUP BY profile_name
+     ORDER BY total DESC`,
+    [String(userId)]
+  );
+  kpi.byProfile = (profRes?.rows || []).map((r) => {
+    const won = Number(r.won_cnt || 0);
+    const lost = Number(r.lost_cnt || 0);
+    const staked = Number(r.settled_staked || 0);
+    const pnl = Number(r.net_pnl || 0);
+    return {
+      profile: String(r.profile_name || "mix").toUpperCase(),
+      total: Number(r.total || 0),
+      open: Number(r.open_cnt || 0),
+      won,
+      lost,
+      winRate: won + lost > 0 ? (won / (won + lost)) * 100 : 0,
+      pnl,
+      roi: staked > 0 ? (pnl / staked) * 100 : 0,
+    };
+  });
+  return kpi;
+}
+
+async function listUserSlipsPage(env, userId, tab = "open", page = 0, pageSize = 5) {
+  if (!userId || !env.DATABASE_URL) return { items: [], total: 0, page: 0, totalPages: 1 };
+  await ensureUserSlipsSchema(env);
+  const whereStatus = tab === "closed" ? "status IN ('WON', 'LOST', 'VOID')" : "status = 'OPEN'";
+  const cntRes = await neonQuery(
+    env,
+    `SELECT COUNT(*)::int AS cnt FROM user_slips WHERE telegram_user_id = $1 AND ${whereStatus}`,
+    [String(userId)]
+  );
+  const total = Number(cntRes?.rows?.[0]?.cnt || 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.max(0, Math.min(Number(page) || 0, totalPages - 1));
+  const offset = safePage * pageSize;
+
+  const listRes = await neonQuery(
+    env,
+    `SELECT s.*,
+            (SELECT COUNT(*)::int FROM user_slip_legs l WHERE l.slip_id = s.id) AS legs_total,
+            (SELECT COUNT(*)::int FROM user_slip_legs l WHERE l.slip_id = s.id AND l.status = 'WON') AS legs_won,
+            (SELECT COUNT(*)::int FROM user_slip_legs l WHERE l.slip_id = s.id AND l.status = 'LOST') AS legs_lost
+     FROM user_slips s
+     WHERE s.telegram_user_id = $1 AND ${whereStatus}
+     ORDER BY s.id DESC
+     LIMIT $2 OFFSET $3`,
+    [String(userId), pageSize, offset]
+  );
+  return { items: listRes?.rows || [], total, page: safePage, totalPages };
+}
+
+async function getUserSlipDetail(env, userId, slipId) {
+  if (!userId || !env.DATABASE_URL || !slipId) return null;
+  await ensureUserSlipsSchema(env);
+  const sRes = await neonQuery(
+    env,
+    `SELECT * FROM user_slips WHERE id = $1 AND telegram_user_id = $2 LIMIT 1`,
+    [Number(slipId), String(userId)]
+  );
+  const slip = sRes?.rows?.[0];
+  if (!slip) return null;
+  const lRes = await neonQuery(
+    env,
+    `SELECT * FROM user_slip_legs WHERE slip_id = $1 ORDER BY id ASC`,
+    [Number(slipId)]
+  );
+  return { slip, legs: lRes?.rows || [] };
+}
+
+async function deleteUserSlip(env, userId, slipId) {
+  if (!userId || !env.DATABASE_URL || !slipId) return { ok: false, reason: "DB non configurato" };
+  const detail = await getUserSlipDetail(env, userId, slipId);
+  if (!detail) return { ok: false, reason: "Schedina non trovata." };
+  if (String(detail.slip.status).toUpperCase() !== "OPEN") {
+    return { ok: false, reason: "Puoi eliminare solo schedine ancora APERTE." };
+  }
+  const hasSettledLeg = detail.legs.some((lg) => String(lg.status).toUpperCase() !== "PENDING");
+  if (hasSettledLeg) {
+    return { ok: false, reason: "Uno o più eventi sono già conclusi: non eliminabile." };
+  }
+  await neonQuery(
+    env,
+    `DELETE FROM user_slips WHERE id = $1 AND telegram_user_id = $2`,
+    [Number(slipId), String(userId)]
+  );
+  return { ok: true };
+}
+
+function formatKpiHeader(kpi) {
+  const pnlSign = kpi.netPnl >= 0 ? "+" : "";
+  const roiSign = kpi.roiPct >= 0 ? "+" : "";
+  const pnlIcon = kpi.netPnl > 0 ? "📈" : kpi.netPnl < 0 ? "📉" : "➖";
+  return (
+    `📊 <b>KPI PERSONALI</b>\n` +
+    `• 🟢 Aperte: <b>${kpi.openCount}</b> (Esposizione: <b>${kpi.openExposure.toFixed(2)} €</b>)\n` +
+    `• 🏁 Chiuse: <b>${kpi.wonCount} ✅</b> · <b>${kpi.lostCount} ❌</b>` +
+    (kpi.voidCount > 0 ? ` · ${kpi.voidCount} ⚪` : "") +
+    ` | Win Rate: <b>${kpi.winRate.toFixed(1)}%</b>\n` +
+    `• ${pnlIcon} Netto: <b>${pnlSign}${kpi.netPnl.toFixed(2)} €</b> | ROI: <b>${roiSign}${kpi.roiPct.toFixed(1)}%</b> | Puntato: <b>${kpi.totalStaked.toFixed(2)} €</b>`
+  );
+}
+
+function formatMySlipsView(kpi, pageData, tab = "open") {
+  const isClosed = tab === "closed";
+  const title = isClosed ? "🏁 <b>LE MIE SCHEDINE — CHIUSE</b>" : "📋 <b>LE MIE SCHEDINE — APERTE</b>";
+  const lines = [title, "", formatKpiHeader(kpi), "━━━━━━━━━━━━━━━━━━━━"];
+
+  if (!pageData.items.length) {
+    lines.push(
+      isClosed
+        ? "<i>Nessuna schedina chiusa finora. Appena gli eventi terminano, ti avviserò qui nel gruppo!</i>"
+        : "<i>Nessuna schedina aperta al momento.\nGenera una giocata con <code>/schedina</code> e premi <b>📌 Salva / Segui questa schedina</b>!</i>"
+    );
+  } else {
+    for (const s of pageData.items) {
+      const st = String(s.status || "OPEN").toUpperCase();
+      const ic = st === "WON" ? "✅" : st === "LOST" ? "❌" : st === "VOID" ? "⚪" : "🟢";
+      const prof = escapeHtml(String(s.profile_name || s.mode || "mix").toUpperCase());
+      const stake = Number(s.stake_eur || 0).toFixed(2);
+      const odds = Number(s.effective_odds || s.total_odds || 1).toFixed(2);
+      const pot = Number(s.potential_payout || 0).toFixed(2);
+      const pnl = Number(s.pnl_eur || 0);
+      const dt = String(s.created_at || "").slice(5, 10);
+      const prog = `${Number(s.legs_won || 0)}/${Number(s.legs_total || 0)} presi`;
+      if (st === "OPEN") {
+        lines.push(`${ic} <b>#${s.id}</b> [${dt}] · <b>${prof}</b> · ${stake}€ @ <b>${odds}</b> → Pot. <b>${pot}€</b> (<i>${prog}</i>)`);
+      } else {
+        const pnlStr = `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}€`;
+        lines.push(`${ic} <b>#${s.id}</b> [${dt}] · <b>${prof}</b> · ${stake}€ @ ${odds} → <b>${pnlStr}</b> (<i>${prog}</i>)`);
+      }
+    }
+    if (pageData.totalPages > 1) {
+      lines.push(`\n<i>Pagina ${pageData.page + 1} di ${pageData.totalPages} (${pageData.total} schedine)</i>`);
+    }
+  }
+
+  const rows = [];
+  if (pageData.items.length) {
+    const viewBtns = pageData.items.map((s) => ({
+      text: `🔎 #${s.id}`,
+      callback_data: `ms:view:${s.id}:${tab}:${pageData.page}`,
+    }));
+    rows.push(viewBtns);
+  }
+  if (pageData.totalPages > 1) {
+    const navRow = [];
+    if (pageData.page > 0) {
+      navRow.push({ text: "⬅️ Prec", callback_data: `ms:${tab}:${pageData.page - 1}` });
+    }
+    navRow.push({ text: `Pag ${pageData.page + 1}/${pageData.totalPages}`, callback_data: `ms:${tab}:${pageData.page}` });
+    if (pageData.page < pageData.totalPages - 1) {
+      navRow.push({ text: "Succ ➡️", callback_data: `ms:${tab}:${pageData.page + 1}` });
+    }
+    rows.push(navRow);
+  }
+  rows.push([
+    { text: tab === "open" ? `✓ 🟢 Aperte (${kpi.openCount})` : `🟢 Aperte (${kpi.openCount})`, callback_data: "ms:open:0" },
+    { text: tab === "closed" ? `✓ 🏁 Chiuse (${kpi.settledCount})` : `🏁 Chiuse (${kpi.settledCount})`, callback_data: "ms:closed:0" },
+    { text: "📊 Bilancio", callback_data: "ms:kpi" },
+  ]);
+  return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
+}
+
+function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
+  const st = String(slip.status || "OPEN").toUpperCase();
+  const stLabel = st === "WON" ? "✅ VINTA" : st === "LOST" ? "❌ PERSA" : st === "VOID" ? "⚪ RIMBORSATA" : "🟢 APERTA";
+  const prof = escapeHtml(String(slip.profile_name || slip.mode || "mix").toUpperCase());
+  const stake = Number(slip.stake_eur || 0);
+  const odds = Number(slip.effective_odds || slip.total_odds || 1);
+  const pot = Number(slip.potential_payout || 0);
+  const pnl = Number(slip.pnl_eur || 0);
+
+  const lines = [
+    `🎟 <b>SCHEDINA #${slip.id}</b> · ${stLabel}`,
+    `🎯 Profilo: <b>${prof}</b> · Data: <code>${escapeHtml(String(slip.created_at || "").slice(0, 10))}</code>`,
+    `💵 Puntata: <b>${stake.toFixed(2)} €</b> · Quota: <b>${odds.toFixed(2)}</b>`,
+    st === "OPEN"
+      ? `🏆 Vincita potenziale: <b>${pot.toFixed(2)} €</b>`
+      : `💰 Esito netto: <b>${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} €</b>`,
+    "━━━━━━━━━━━━━━━━━━━━",
+  ];
+
+  const iconMap = { WON: "✅", LOST: "❌", VOID: "⚪", PENDING: "⏳" };
+  legs.forEach((lg, idx) => {
+    const lst = String(lg.status || "PENDING").toUpperCase();
+    const ic = iconMap[lst] || "⏳";
+    const scoreStr = lg.result_score ? ` (<b>${escapeHtml(String(lg.result_score))}</b>)` : "";
+    const selLabel = humanizeSelection({
+      market: lg.market,
+      selection: lg.selection,
+      match: `${lg.home_team} - ${lg.away_team}`,
+    });
+    lines.push(
+      `${idx + 1}. ${ic} <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr}\n` +
+        `   <i>${escapeHtml(humanizeLeague(lg.league_code))} · ${escapeHtml(formatDateIt(lg.match_date))}</i> · ${selLabel} @ <b>${Number(lg.odds).toFixed(2)}</b>`
+    );
+  });
+
+  const canDelete = st === "OPEN" && legs.every((lg) => String(lg.status || "PENDING").toUpperCase() === "PENDING");
+  const rows = [];
+  const actRow = [{ text: "🔄 Aggiorna", callback_data: `ms:view:${slip.id}:${backTab}:${backPage}` }];
+  if (canDelete) {
+    actRow.push({ text: "🗑 Elimina", callback_data: `ms:del:${slip.id}:${backTab}:${backPage}` });
+  }
+  rows.push(actRow);
+  rows.push([{ text: "🔙 Torna alla lista", callback_data: `ms:${backTab}:${backPage}` }]);
+  return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
+}
+
+function formatBalanceView(kpi) {
+  const lines = [
+    "💼 <b>BILANCIO &amp; RENDIMENTO PERSONALE</b>",
+    "",
+    formatKpiHeader(kpi),
+    "━━━━━━━━━━━━━━━━━━━━",
+  ];
+  if (!kpi.byProfile.length) {
+    lines.push("<i>Nessuna schedina registrata. Usa <code>/schedina</code> e premi <b>📌 Salva</b> per iniziare a tracciare il tuo rendimento!</i>");
+  } else {
+    lines.push("🎯 <b>Rendimento per Profilo:</b>");
+    for (const p of kpi.byProfile) {
+      const sign = p.pnl >= 0 ? "+" : "";
+      const roiSign = p.roi >= 0 ? "+" : "";
+      lines.push(
+        `• <b>${escapeHtml(p.profile)}</b>: ${p.total} tot (${p.won}✅ / ${p.lost}❌ / ${p.open}🟢) · WR <b>${p.winRate.toFixed(0)}%</b> · <b>${sign}${p.pnl.toFixed(2)}€</b> (ROI ${roiSign}${p.roi.toFixed(1)}%)`
+      );
+    }
+  }
+  const rows = [
+    [
+      { text: `🟢 Aperte (${kpi.openCount})`, callback_data: "ms:open:0" },
+      { text: `🏁 Chiuse (${kpi.settledCount})`, callback_data: "ms:closed:0" },
+      { text: "✓ 📊 Bilancio", callback_data: "ms:kpi" },
+    ],
+  ];
+  return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
+}
+
 const LEAGUE_LABELS = {
   I1: "Serie A",
   I2: "Serie B",
@@ -361,11 +795,15 @@ function resolveSlip(pool, mode, customLegs, leagueFilter = "ALL") {
     : null;
 }
 
-function slipKeyboard(mode, stakeEur, legsCount, maxLegs, leagueFilter = "ALL") {
+function slipKeyboard(mode, stakeEur, legsCount, maxLegs, leagueFilter = "ALL", savedSlipId = null) {
   const s = Number(stakeEur);
   const lf = String(leagueFilter || "ALL").toUpperCase();
   const cap = Math.min(15, maxLegs || 15);
   const lTag = mode === "custom" ? legsCount : 0;
+
+  const trackRow = savedSlipId
+    ? [{ text: `✅ Salvata (#${savedSlipId}) · Le mie schedine`, callback_data: "ms:open:0" }]
+    : [{ text: "📌 Salva / Segui questa schedina", callback_data: `trk:m:${mode}:${s}:${lTag}:${lf}` }];
 
   const row1 = [
     { text: "🛡 Safe (2)", callback_data: `slip:safe:${s}:0:${lf}` },
@@ -376,7 +814,7 @@ function slipKeyboard(mode, stakeEur, legsCount, maxLegs, leagueFilter = "ALL") 
     { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${s}:0:${lf}` },
     { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${s}:0:${lf}` },
   ];
-  const rows = [row1, row2];
+  const rows = [trackRow, row1, row2];
 
   const adjustRow = [];
   if (legsCount > 2) {
@@ -504,7 +942,7 @@ function resolveStrictProfileSlip(pool, profKey, leagueFilter = "ALL", customLeg
   };
 }
 
-function strictProfileKeyboard(profKey, stakeEur, leagueFilter = "ALL", legsCount = 0, maxAvail = 0) {
+function strictProfileKeyboard(profKey, stakeEur, leagueFilter = "ALL", legsCount = 0, maxAvail = 0, savedSlipId = null) {
   const s = Number(stakeEur);
   const lf = String(leagueFilter || "ALL").toUpperCase();
   const lTag = legsCount > 0 ? legsCount : 0;
@@ -516,10 +954,16 @@ function strictProfileKeyboard(profKey, stakeEur, leagueFilter = "ALL", legsCoun
     text: lf === code ? `✓ ${label}` : label,
     callback_data: `prof:${profKey}:${s}:${code}:0`,
   });
-  const rows = [
-    [pBtn("conservativo"), pBtn("equilibrato")],
-    [pBtn("aggressivo"), pBtn("bomba")],
-  ];
+  const rows = [];
+  if (legsCount > 0) {
+    rows.push(
+      savedSlipId
+        ? [{ text: `✅ Salvata (#${savedSlipId}) · Le mie schedine`, callback_data: "ms:open:0" }]
+        : [{ text: "📌 Salva / Segui questa schedina", callback_data: `trk:p:${profKey}:${s}:${lf}:${lTag}` }]
+    );
+  }
+  rows.push([pBtn("conservativo"), pBtn("equilibrato")]);
+  rows.push([pBtn("aggressivo"), pBtn("bomba")]);
 
   const adjustRow = [];
   if (legsCount > 1) {
@@ -939,7 +1383,9 @@ function formatHelp(savedStake) {
     "• ⚖️ <b>Equilibrato</b>: <code>/schedina equilibrato</code> (quota 1.45–2.20 · EV ≥ +1.0% · 1–4 leg)\n" +
     "• 🔥 <b>Aggressivo</b>: <code>/schedina aggressivo</code> (quota 2.00–3.50 · EV ≥ +2.5% · 1–4 leg)\n" +
     "• 💣 <b>Bomba</b>: <code>/schedina bomba</code> (quota 3.00–5.00 · EV ≥ +3.5% · solo leghe calibrate)\n\n" +
-    "📌 <b>3. ALTRI COMANDI UTILI</b>\n" +
+    "📌 <b>3. BET TRACKER &amp; ALTRI COMANDI UTILI</b>\n" +
+    "• <code>/mieschedine</code> — <b>Bet Tracker personale</b>: schedine aperte, chiuse, KPI (Win Rate, Netto €, ROI%) e dettaglio evento per evento. Premi <b>📌 Salva</b> sotto ogni schedina per ricevere la notifica automatica nel gruppo all'esito!\n" +
+    "• <code>/bilancio</code> — Riepilogo rendimento personale suddiviso per profilo.\n" +
     "• <code>/match Milan conservativo</code> — <b>Miglior giocata per singola partita</b> secondo i cut del profilo (o <code>/match Milan</code> per reparti, tiratori e arbitro).\n" +
     "• <code>/singole conservativo</code> — Migliori <b>Singole +EV</b> filtrate rigorosamente per profilo (o <code>/singole 10</code> in modalità Mix).\n" +
     "• <code>/props</code> — <b>Player &amp; Team Props</b>: Tiri in Porta, Cartellini e Arbitri con Quota Min. ADM.\n" +
@@ -1180,6 +1626,187 @@ export default {
       const data = String(cq.data || "");
       const chatId = cq.message?.chat?.id;
       const msgId = cq.message?.message_id;
+      const cqUserId = cq.from?.id;
+      const cqDisplayName = cq.from?.username
+        ? `@${cq.from.username}`
+        : [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || "Utente";
+
+      if (data.startsWith("trk:") && chatId && msgId) {
+        const [, kind, arg2, stakeStr, arg4, arg5] = data.split(":");
+        const stakeEur = parseStake(stakeStr, 5);
+        try {
+          const pool = await fetchJson(weeklyUrl);
+          let legs = [];
+          let saveMode = "mix";
+          let saveProfile = "mix";
+          let updatedText = null;
+          let updatedKb = null;
+
+          if (kind === "m") {
+            const mode = arg2 || "smart";
+            const customLegs = parseInt(arg4 || "0", 10) || 0;
+            const leagueFilter = arg5 || "ALL";
+            const resolved = resolveSlip(pool, mode, customLegs, leagueFilter);
+            if (resolved?.slip?.legs?.length) {
+              legs = resolved.slip.legs;
+              saveMode = "mix";
+              saveProfile = resolved.mode === "custom" ? `mix_${resolved.legsCount}leg` : resolved.mode;
+              const saved = await saveUserSlip(env, {
+                userId: cqUserId,
+                displayName: cqDisplayName,
+                chatId,
+                mode: saveMode,
+                profileName: saveProfile,
+                stakeEur,
+                legs,
+              });
+              if (saved) {
+                updatedText = formatSlip(resolved.slip, stakeEur);
+                updatedKb = slipKeyboard(resolved.mode, stakeEur, resolved.legsCount, resolved.maxAvail, resolved.leagueFilter, saved.id);
+                await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+                  callback_query_id: cq.id,
+                  text: `✅ Schedina #${saved.id} salvata! Ti avviserò nel gruppo all'esito.`,
+                  show_alert: false,
+                });
+              }
+            }
+          } else if (kind === "p") {
+            const profKey = normalizeStrictProfile(arg2) || "conservativo";
+            const leagueFilter = arg4 || "ALL";
+            const customLegs = parseInt(arg5 || "0", 10) || 0;
+            const resolved = resolveStrictProfileSlip(pool, profKey, leagueFilter, customLegs);
+            if (resolved?.legs?.length) {
+              legs = resolved.legs;
+              saveMode = "profilo";
+              saveProfile = profKey;
+              const saved = await saveUserSlip(env, {
+                userId: cqUserId,
+                displayName: cqDisplayName,
+                chatId,
+                mode: saveMode,
+                profileName: saveProfile,
+                stakeEur,
+                legs,
+              });
+              if (saved) {
+                const rendered = formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter, customLegs);
+                updatedText = rendered.text;
+                updatedKb = strictProfileKeyboard(profKey, stakeEur, leagueFilter, rendered.legsCount, rendered.maxAvail, saved.id);
+                await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+                  callback_query_id: cq.id,
+                  text: `✅ Schedina #${saved.id} salvata! Ti avviserò nel gruppo all'esito.`,
+                  show_alert: false,
+                });
+              }
+            }
+          }
+
+          if (updatedText && updatedKb) {
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
+              chat_id: chatId,
+              message_id: msgId,
+              text: updatedText,
+              parse_mode: "HTML",
+              reply_markup: updatedKb,
+            });
+          } else {
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+              callback_query_id: cq.id,
+              text: "⚠️ Impossibile salvare: eventi non più disponibili o DB non raggiungibile.",
+              show_alert: true,
+            });
+          }
+        } catch {
+          await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+            callback_query_id: cq.id,
+            text: "⚠️ Errore durante il salvataggio della schedina.",
+            show_alert: true,
+          });
+        }
+        return new Response("OK", { status: 200 });
+      }
+
+      if (data.startsWith("ms:") && chatId && msgId) {
+        const [, action, p1, p2, p3] = data.split(":");
+        try {
+          if (action === "open" || action === "closed") {
+            const page = parseInt(p1 || "0", 10) || 0;
+            const [kpi, pageData] = await Promise.all([
+              getUserSlipsKpi(env, cqUserId),
+              listUserSlipsPage(env, cqUserId, action, page, 5),
+            ]);
+            const view = formatMySlipsView(kpi, pageData, action);
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
+              chat_id: chatId,
+              message_id: msgId,
+              text: view.text,
+              parse_mode: "HTML",
+              reply_markup: view.replyMarkup,
+            });
+          } else if (action === "kpi") {
+            const kpi = await getUserSlipsKpi(env, cqUserId);
+            const view = formatBalanceView(kpi);
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
+              chat_id: chatId,
+              message_id: msgId,
+              text: view.text,
+              parse_mode: "HTML",
+              reply_markup: view.replyMarkup,
+            });
+          } else if (action === "view") {
+            const slipId = parseInt(p1 || "0", 10) || 0;
+            const backTab = p2 || "open";
+            const backPage = parseInt(p3 || "0", 10) || 0;
+            const detail = await getUserSlipDetail(env, cqUserId, slipId);
+            if (!detail) {
+              await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+                callback_query_id: cq.id,
+                text: "⚠️ Schedina non trovata (solo il proprietario può aprirla).",
+                show_alert: true,
+              });
+            } else {
+              const view = formatMySlipDetailView(detail.slip, detail.legs, backTab, backPage);
+              await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
+              await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
+                chat_id: chatId,
+                message_id: msgId,
+                text: view.text,
+                parse_mode: "HTML",
+                reply_markup: view.replyMarkup,
+              });
+            }
+          } else if (action === "del") {
+            const slipId = parseInt(p1 || "0", 10) || 0;
+            const backTab = p2 || "open";
+            const backPage = parseInt(p3 || "0", 10) || 0;
+            const res = await deleteUserSlip(env, cqUserId, slipId);
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+              callback_query_id: cq.id,
+              text: res.ok ? `🗑 Schedina #${slipId} eliminata.` : `⚠️ ${res.reason}`,
+              show_alert: !res.ok,
+            });
+            if (res.ok) {
+              const [kpi, pageData] = await Promise.all([
+                getUserSlipsKpi(env, cqUserId),
+                listUserSlipsPage(env, cqUserId, backTab, backPage, 5),
+              ]);
+              const view = formatMySlipsView(kpi, pageData, backTab);
+              await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
+                chat_id: chatId,
+                message_id: msgId,
+                text: view.text,
+                parse_mode: "HTML",
+                reply_markup: view.replyMarkup,
+              });
+            }
+          }
+        } catch {
+          await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
+        }
+        return new Response("OK", { status: 200 });
+      }
 
       await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
 
@@ -1306,8 +1933,26 @@ export default {
               { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${saved}:0` },
               { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${saved}:0` },
             ],
+            [
+              { text: "📋 Le mie schedine", callback_data: "ms:open:0" },
+              { text: "📊 Bilancio personale", callback_data: "ms:kpi" },
+            ],
           ],
         };
+      } else if (cmd === "/mieschedine" || cmd === "/tracker") {
+        const initTab = (args[0] || "").toLowerCase().startsWith("chius") ? "closed" : "open";
+        const [kpi, pageData] = await Promise.all([
+          getUserSlipsKpi(env, userId),
+          listUserSlipsPage(env, userId, initTab, 0, 5),
+        ]);
+        const view = formatMySlipsView(kpi, pageData, initTab);
+        reply = view.text;
+        replyMarkup = view.replyMarkup;
+      } else if (cmd === "/bilancio") {
+        const kpi = await getUserSlipsKpi(env, userId);
+        const view = formatBalanceView(kpi);
+        reply = view.text;
+        replyMarkup = view.replyMarkup;
       } else if (cmd === "/setbudget") {
         const amount = parseFloat(String(args[0] || "").replace("€", "").replace(",", "."));
         if (isNaN(amount) || amount < 0.5 || amount > 50000) {

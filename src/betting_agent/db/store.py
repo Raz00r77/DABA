@@ -214,6 +214,43 @@ CREATE TABLE IF NOT EXISTS prop_signals (
     model_version TEXT NOT NULL DEFAULT 'v2.1',
     FOREIGN KEY(match_id) REFERENCES matches(id)
 );
+
+CREATE TABLE IF NOT EXISTS user_slips (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    telegram_user_id TEXT NOT NULL,
+    user_display_name TEXT NOT NULL DEFAULT '',
+    chat_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'mix',
+    profile_name TEXT NOT NULL DEFAULT 'mix',
+    stake_eur REAL NOT NULL,
+    total_odds REAL NOT NULL,
+    effective_odds REAL NOT NULL,
+    potential_payout REAL NOT NULL,
+    pnl_eur REAL NOT NULL DEFAULT 0.0,
+    status TEXT NOT NULL DEFAULT 'OPEN',
+    settled_at TEXT,
+    notified_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS user_slip_legs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slip_id INTEGER NOT NULL,
+    match_id INTEGER,
+    league_code TEXT NOT NULL DEFAULT '',
+    match_date TEXT NOT NULL DEFAULT '',
+    home_team TEXT NOT NULL,
+    away_team TEXT NOT NULL,
+    market TEXT NOT NULL,
+    selection TEXT NOT NULL,
+    odds REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    result_score TEXT,
+    FOREIGN KEY(slip_id) REFERENCES user_slips(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_slips_user_status ON user_slips(telegram_user_id, status);
+CREATE INDEX IF NOT EXISTS idx_user_slip_legs_slip ON user_slip_legs(slip_id);
 """
 
 POSTGRES_SCHEMA_STATEMENTS = [
@@ -431,6 +468,43 @@ POSTGRES_SCHEMA_STATEMENTS = [
         model_version TEXT NOT NULL DEFAULT 'v2.1'
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS user_slips (
+        id SERIAL PRIMARY KEY,
+        telegram_user_id TEXT NOT NULL,
+        user_display_name TEXT NOT NULL DEFAULT '',
+        chat_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'mix',
+        profile_name TEXT NOT NULL DEFAULT 'mix',
+        stake_eur DOUBLE PRECISION NOT NULL,
+        total_odds DOUBLE PRECISION NOT NULL,
+        effective_odds DOUBLE PRECISION NOT NULL,
+        potential_payout DOUBLE PRECISION NOT NULL,
+        pnl_eur DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+        status TEXT NOT NULL DEFAULT 'OPEN',
+        settled_at TEXT,
+        notified_at TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS user_slip_legs (
+        id SERIAL PRIMARY KEY,
+        slip_id INTEGER NOT NULL REFERENCES user_slips(id) ON DELETE CASCADE,
+        match_id INTEGER,
+        league_code TEXT NOT NULL DEFAULT '',
+        match_date TEXT NOT NULL DEFAULT '',
+        home_team TEXT NOT NULL,
+        away_team TEXT NOT NULL,
+        market TEXT NOT NULL,
+        selection TEXT NOT NULL,
+        odds DOUBLE PRECISION NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        result_score TEXT
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_user_slips_user_status ON user_slips(telegram_user_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_user_slip_legs_slip ON user_slip_legs(slip_id)",
 ]
 
 
@@ -1533,6 +1607,254 @@ class BettingStore:
         )
         self.conn.commit()
         return len(rows_to_insert)
+
+    # ── User Slips Bet Tracker (v2.3) ────────────────────────────────────────────
+
+    def create_user_slip(
+        self,
+        *,
+        telegram_user_id: str,
+        chat_id: str,
+        legs: list[dict[str, Any]],
+        stake_eur: float,
+        mode: str = "mix",
+        profile_name: str = "mix",
+        user_display_name: str = "",
+    ) -> int:
+        if not legs:
+            raise ValueError("Cannot create a user slip with zero legs.")
+        total_odds = 1.0
+        for lg in legs:
+            total_odds *= max(1.01, float(lg.get("odds") or 1.01))
+        total_odds = round(total_odds, 2)
+        stake = round(max(0.5, float(stake_eur)), 2)
+        payout = round(stake * total_odds, 2)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        cur = self._exec(
+            """
+            INSERT INTO user_slips (
+                telegram_user_id, user_display_name, chat_id, created_at,
+                mode, profile_name, stake_eur, total_odds, effective_odds,
+                potential_payout, pnl_eur, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, 'OPEN')
+            RETURNING id
+            """,
+            (
+                str(telegram_user_id),
+                str(user_display_name or ""),
+                str(chat_id),
+                now_iso,
+                str(mode),
+                str(profile_name),
+                stake,
+                total_odds,
+                total_odds,
+                payout,
+            ),
+        )
+        slip_id = int(cur.fetchone()["id"])
+        leg_rows = [
+            (
+                slip_id,
+                int(lg["match_id"]) if lg.get("match_id") is not None else None,
+                str(lg.get("league_code") or lg.get("league") or ""),
+                str(lg.get("match_date") or ""),
+                str(lg.get("home_team") or ""),
+                str(lg.get("away_team") or ""),
+                str(lg.get("market") or ""),
+                str(lg.get("selection") or ""),
+                round(float(lg.get("odds") or 1.01), 3),
+                "PENDING",
+            )
+            for lg in legs
+        ]
+        self._exec_many(
+            """
+            INSERT INTO user_slip_legs (
+                slip_id, match_id, league_code, match_date,
+                home_team, away_team, market, selection, odds, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            leg_rows,
+        )
+        self.conn.commit()
+        return slip_id
+
+    def settle_user_slips(self) -> list[dict[str, Any]]:
+        """Evaluate PENDING user_slip_legs against FINISHED matches and close slips.
+
+        Rules:
+        - As soon as ANY leg is LOST, the slip is immediately closed as LOST.
+        - When all legs are settled (WON or VOID) and none are LOST:
+          - If all are VOID -> slip is VOID (pnl = 0).
+          - Otherwise -> slip is WON with effective_odds = product of WON leg odds.
+        Returns all settled slips that still have notified_at IS NULL, enriched with legs.
+        """
+        open_slips = [
+            dict(r)
+            for r in self._exec("SELECT * FROM user_slips WHERE status = 'OPEN' ORDER BY id ASC").fetchall()
+        ]
+        now_iso = datetime.now(timezone.utc).isoformat()
+        updated_any = False
+
+        if open_slips:
+            finished_rows = [
+                dict(r)
+                for r in self._exec(
+                    """
+                    SELECT id, match_date, home_team, away_team, home_goals, away_goals
+                    FROM matches
+                    WHERE status = 'FINISHED' AND home_goals IS NOT NULL AND away_goals IS NOT NULL
+                    """
+                ).fetchall()
+            ]
+            by_id = {int(m["id"]): m for m in finished_rows}
+            by_key = {
+                (str(m["home_team"]).strip().lower(), str(m["away_team"]).strip().lower(), str(m["match_date"])[:10]): m
+                for m in finished_rows
+            }
+
+            for slip in open_slips:
+                slip_id = int(slip["id"])
+                legs = [
+                    dict(r)
+                    for r in self._exec(
+                        "SELECT * FROM user_slip_legs WHERE slip_id = ? ORDER BY id ASC",
+                        (slip_id,),
+                    ).fetchall()
+                ]
+                if not legs:
+                    continue
+
+                for leg in legs:
+                    if str(leg["status"]).upper() != "PENDING":
+                        continue
+                    m = None
+                    if leg.get("match_id") is not None:
+                        m = by_id.get(int(leg["match_id"]))
+                    if m is None:
+                        k = (
+                            str(leg.get("home_team") or "").strip().lower(),
+                            str(leg.get("away_team") or "").strip().lower(),
+                            str(leg.get("match_date") or "")[:10],
+                        )
+                        m = by_key.get(k)
+                    if m is None:
+                        continue
+                    hg, ag = int(m["home_goals"]), int(m["away_goals"])
+                    outcome = _evaluate_leg_outcome(str(leg["market"]), str(leg["selection"]), hg, ag)
+                    score = f"{hg}-{ag}"
+                    self._exec(
+                        "UPDATE user_slip_legs SET status = ?, result_score = ? WHERE id = ?",
+                        (outcome, score, int(leg["id"])),
+                    )
+                    leg["status"] = outcome
+                    leg["result_score"] = score
+                    updated_any = True
+
+                statuses = [str(lg["status"]).upper() for lg in legs]
+                stake = float(slip["stake_eur"])
+                if "LOST" in statuses:
+                    self._exec(
+                        """
+                        UPDATE user_slips
+                        SET status = 'LOST', pnl_eur = ?, settled_at = ?
+                        WHERE id = ?
+                        """,
+                        (round(-stake, 2), now_iso, slip_id),
+                    )
+                    updated_any = True
+                elif "PENDING" not in statuses:
+                    won_legs = [lg for lg in legs if str(lg["status"]).upper() == "WON"]
+                    if not won_legs:
+                        self._exec(
+                            """
+                            UPDATE user_slips
+                            SET status = 'VOID', effective_odds = 1.0, potential_payout = ?, pnl_eur = 0.0, settled_at = ?
+                            WHERE id = ?
+                            """,
+                            (round(stake, 2), now_iso, slip_id),
+                        )
+                    else:
+                        eff_odds = 1.0
+                        for lg in won_legs:
+                            eff_odds *= max(1.01, float(lg["odds"]))
+                        eff_odds = round(eff_odds, 2)
+                        payout = round(stake * eff_odds, 2)
+                        pnl = round(payout - stake, 2)
+                        self._exec(
+                            """
+                            UPDATE user_slips
+                            SET status = 'WON', effective_odds = ?, potential_payout = ?, pnl_eur = ?, settled_at = ?
+                            WHERE id = ?
+                            """,
+                            (eff_odds, payout, pnl, now_iso, slip_id),
+                        )
+                    updated_any = True
+
+        if updated_any:
+            self.conn.commit()
+
+        to_notify = [
+            dict(r)
+            for r in self._exec(
+                """
+                SELECT * FROM user_slips
+                WHERE status IN ('WON', 'LOST', 'VOID') AND notified_at IS NULL
+                ORDER BY id ASC
+                """
+            ).fetchall()
+        ]
+        for slip in to_notify:
+            slip["legs"] = [
+                dict(r)
+                for r in self._exec(
+                    "SELECT * FROM user_slip_legs WHERE slip_id = ? ORDER BY id ASC",
+                    (int(slip["id"]),),
+                ).fetchall()
+            ]
+        return to_notify
+
+    def mark_user_slip_notified(self, slip_id: int) -> None:
+        self._exec(
+            "UPDATE user_slips SET notified_at = ? WHERE id = ?",
+            (datetime.now(timezone.utc).isoformat(), int(slip_id)),
+        )
+        self.conn.commit()
+
+    def get_pending_user_slip_leagues(self) -> set[str]:
+        rows = self._exec(
+            """
+            SELECT DISTINCT l.league_code
+            FROM user_slip_legs l
+            JOIN user_slips s ON s.id = l.slip_id
+            WHERE s.status = 'OPEN' AND l.status = 'PENDING' AND l.league_code <> ''
+            """
+        ).fetchall()
+        return {str(r["league_code"]) for r in rows if r["league_code"]}
+
+
+def _evaluate_leg_outcome(market: str, selection: str, hg: int, ag: int) -> str:
+    """Return 'WON', 'LOST', or 'VOID' for a settled match score."""
+    m = market.upper()
+    s = selection.upper()
+    if m == "DNB":
+        if hg == ag:
+            return "VOID"
+        if s == "HOME":
+            return "WON" if hg > ag else "LOST"
+        if s == "AWAY":
+            return "WON" if hg < ag else "LOST"
+    if m in ("ASIAN_HANDICAP", "AH"):
+        if s in ("HOME_-0.25", "HOME_-0.5"):
+            if s == "HOME_-0.25" and hg == ag:
+                return "VOID"
+            return "WON" if hg > ag else "LOST"
+        if s in ("AWAY_+0.5", "AWAY_+0.25"):
+            return "WON" if ag >= hg else "LOST"
+        if s in ("HOME_+0.5", "HOME_+0.25"):
+            return "WON" if hg >= ag else "LOST"
+    return "WON" if _evaluate_leg(market, selection, hg, ag) else "LOST"
 
 
 def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:

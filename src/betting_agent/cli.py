@@ -50,6 +50,7 @@ from betting_agent.telegram_pub.formatter import (
     format_post_mortem_message,
     format_radar_channel_message,
     format_settlement_recap,
+    format_user_slip_settlement_message,
 )
 
 
@@ -604,7 +605,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
 def cmd_settle(store: BettingStore, publish: bool = False) -> None:
     env = get_env_settings()
-    pending_leagues = store.get_pending_pick_leagues()
+    pending_leagues = store.get_pending_pick_leagues() | store.get_pending_user_slip_leagues()
     if env.the_odds_api_key and pending_leagues:
         odds_client = TheOddsApiClient(api_key=env.the_odds_api_key, store=store)
         league_map = {lg.code: lg for lg in get_leagues_config(only_enabled=False)}
@@ -634,6 +635,21 @@ def cmd_settle(store: BettingStore, publish: bool = False) -> None:
     if publish and (res["won"] > 0 or res["lost"] > 0):
         publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
         publisher.send_message(format_settlement_recap(summary), dashboard_url=env.dashboard_url)
+
+    settled_user_slips = store.settle_user_slips()
+    print(f"[USER SLIPS SETTLE] Settled slips ready to notify: {len(settled_user_slips)}")
+    if publish and env.telegram_bot_token and settled_user_slips:
+        for slip in settled_user_slips:
+            target_chat = str(slip.get("chat_id") or env.telegram_channel_id or "").strip()
+            if not target_chat:
+                continue
+            try:
+                slip_pub = TelegramPublisher(env.telegram_bot_token, target_chat)
+                msg_id = slip_pub.send_message(format_user_slip_settlement_message(slip))
+                if msg_id is not None:
+                    store.mark_user_slip_notified(int(slip["id"]))
+            except Exception as exc:
+                print(f"[WARN] Failed to notify user_slip #{slip['id']}: {exc}")
 
 
 def cmd_build_dashboard(store: BettingStore, output_dir: str = "docs") -> None:

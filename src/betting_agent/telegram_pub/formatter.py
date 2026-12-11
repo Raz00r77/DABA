@@ -259,3 +259,56 @@ def format_no_bet_alert(
         f"🧠 <i>{reason}</i>\n\n"
         + disclaimer
     )
+
+
+def format_user_slip_settlement_message(slip: dict[str, Any]) -> str:
+    """Format group notification for a settled user_slip, tagging the owner."""
+    slip_id = int(slip["id"])
+    status = str(slip.get("status", "LOST")).upper()
+    uid = str(slip.get("telegram_user_id") or "").strip()
+    display_name = html.escape(str(slip.get("user_display_name") or "Utente").strip() or "Utente")
+    mention = f'<a href="tg://user?id={html.escape(uid)}">{display_name}</a>' if uid else display_name
+
+    profile_lbl = html.escape(str(slip.get("profile_name") or slip.get("mode") or "mix").upper())
+    stake = float(slip.get("stake_eur") or 0.0)
+    eff_odds = float(slip.get("effective_odds") or slip.get("total_odds") or 1.0)
+    payout = float(slip.get("potential_payout") or 0.0)
+    pnl = float(slip.get("pnl_eur") or 0.0)
+    legs = slip.get("legs") or []
+
+    won_cnt = sum(1 for lg in legs if str(lg.get("status", "")).upper() == "WON")
+    lost_cnt = sum(1 for lg in legs if str(lg.get("status", "")).upper() == "LOST")
+    total_cnt = len(legs)
+
+    if status == "WON":
+        header = f"🎉 <b>SCHEDINA #{slip_id} CENTRATA!</b> · {mention}"
+        verdict = f"🏆 Incasso: <b>{payout:.2f} €</b> (Netto: <b>{pnl:+.2f} €</b> · Quota eff.: <b>{eff_odds:.2f}</b>)"
+    elif status == "VOID":
+        header = f"⚪ <b>SCHEDINA #{slip_id} RIMBORSATA (VOID)</b> · {mention}"
+        verdict = f"💵 Rimborso integrale: <b>{stake:.2f} €</b> (Netto: <b>0.00 €</b>)"
+    else:
+        header = f"❌ <b>SCHEDINA #{slip_id} PERSA</b> · {mention}"
+        verdict = f"💸 Puntata: <b>{stake:.2f} €</b> · Esito: <b>{pnl:+.2f} €</b> (Presi: {won_cnt}/{total_cnt}, Persi: {lost_cnt})"
+
+    lines = [
+        header,
+        f"🎯 Profilo: <b>{profile_lbl}</b> · Puntata: <b>{stake:.2f} €</b>",
+        "",
+    ]
+    icon_map = {"WON": "✅", "LOST": "❌", "VOID": "⚪", "PENDING": "⏳"}
+    for idx, lg in enumerate(legs, start=1):
+        st = str(lg.get("status") or "PENDING").upper()
+        ic = icon_map.get(st, "⏳")
+        ht = html.escape(str(lg.get("home_team") or ""))
+        at = html.escape(str(lg.get("away_team") or ""))
+        mkt = html.escape(str(lg.get("market") or ""))
+        sel = html.escape(str(lg.get("selection") or ""))
+        odds = float(lg.get("odds") or 1.0)
+        score = str(lg.get("result_score") or "").strip()
+        score_str = f" (<b>{html.escape(score)}</b>)" if score else ""
+        lines.append(f"{idx}. {ic} <b>{ht} - {at}</b>{score_str} · <code>{mkt} {sel}</code> @ <b>{odds:.2f}</b>")
+
+    lines.append("")
+    lines.append(verdict)
+    lines.append("<i>Usa /mieschedine per KPI, bilancio e storico completo.</i>")
+    return "\n".join(lines)
