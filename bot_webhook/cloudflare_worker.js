@@ -175,9 +175,14 @@ async function ensureUserSlipsSchema(env) {
       market TEXT NOT NULL,
       selection TEXT NOT NULL,
       odds DOUBLE PRECISION NOT NULL,
+      kickoff_time TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'PENDING',
       result_score TEXT
     )`
+  );
+  await neonQuery(
+    env,
+    `ALTER TABLE user_slip_legs ADD COLUMN IF NOT EXISTS kickoff_time TEXT NOT NULL DEFAULT ''`
   );
   _userSlipsSchemaReady = true;
 }
@@ -240,7 +245,7 @@ async function saveUserSlip(env, { userId, displayName, chatId, mode, profileNam
   for (const lg of legs) {
     const { home, away } = parseLegTeams(lg);
     placeholders.push(
-      `($${idx}, $${idx + 1}, $${idx + 2}, $${idx + 3}, $${idx + 4}, $${idx + 5}, $${idx + 6}, $${idx + 7}, $${idx + 8}, 'PENDING')`
+      `($${idx}, $${idx + 1}, $${idx + 2}, $${idx + 3}, $${idx + 4}, $${idx + 5}, $${idx + 6}, $${idx + 7}, $${idx + 8}, $${idx + 9}, 'PENDING')`
     );
     params.push(
       slipId,
@@ -251,15 +256,16 @@ async function saveUserSlip(env, { userId, displayName, chatId, mode, profileNam
       away,
       String(lg.market || ""),
       String(lg.selection || ""),
-      Number((Number(lg.odds) || 1.01).toFixed(3))
+      Number((Number(lg.odds) || 1.01).toFixed(3)),
+      String(lg.kickoff_time || "")
     );
-    idx += 9;
+    idx += 10;
   }
   await neonQuery(
     env,
     `INSERT INTO user_slip_legs (
       slip_id, match_id, league_code, match_date,
-      home_team, away_team, market, selection, odds, status
+      home_team, away_team, market, selection, odds, kickoff_time, status
     ) VALUES ${placeholders.join(", ")}`,
     params
   );
@@ -512,6 +518,21 @@ function shortSelection(market, selection) {
   return `${m} ${s}`.trim();
 }
 
+function getLegVisualState(lg, nowMs = Date.now()) {
+  const st = String(lg.status || "PENDING").toUpperCase();
+  if (st === "WON") return { icon: "✅", bar: "🟩", live: false };
+  if (st === "LOST") return { icon: "❌", bar: "🟥", live: false };
+  if (st === "VOID") return { icon: "⚪", bar: "⬜", live: false };
+  const ko = String(lg.kickoff_time || "").trim();
+  if (ko) {
+    const koMs = Date.parse(ko);
+    if (!Number.isNaN(koMs) && nowMs >= koMs && nowMs <= koMs + 135 * 60 * 1000) {
+      return { icon: "🔴", bar: "🟧", live: true };
+    }
+  }
+  return { icon: "⏳", bar: "⬜", live: false };
+}
+
 function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
   const st = String(slip.status || "OPEN").toUpperCase();
   const stLabel = st === "WON" ? "✅ VINTA" : st === "LOST" ? "❌ PERSA" : st === "VOID" ? "⚪ RIMBORSATA" : "🟢 APERTA";
@@ -521,6 +542,13 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
   const pot = Number(slip.potential_payout || 0);
   const pnl = Number(slip.pnl_eur || 0);
 
+  const nowMs = Date.now();
+  const states = legs.map((lg) => getLegVisualState(lg, nowMs));
+  const barStr = states.map((s) => s.bar).join("");
+  const wonCnt = legs.filter((lg) => String(lg.status || "").toUpperCase() === "WON").length;
+  const liveCnt = states.filter((s) => s.live).length;
+  const progressLine = `${barStr} · <b>${wonCnt}/${legs.length}</b> presi` + (liveCnt > 0 ? ` · 🔴 <b>${liveCnt} LIVE</b>` : "");
+
   const summaryLine = st === "OPEN"
     ? `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 🏆 Pot. <b>${pot.toFixed(2)}€</b>`
     : `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 💰 Netto: <b>${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}€</b>`;
@@ -528,17 +556,16 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
   const lines = [
     `🎟 <b>#${slip.id}</b> · ${stLabel} · <b>${prof}</b>`,
     summaryLine,
+    progressLine,
     "━━━━━━━━━━━━━━━━━━━━",
   ];
 
-  const iconMap = { WON: "✅", LOST: "❌", VOID: "⚪", PENDING: "⏳" };
   legs.forEach((lg, idx) => {
-    const lst = String(lg.status || "PENDING").toUpperCase();
-    const ic = iconMap[lst] || "⏳";
-    const scoreStr = lg.result_score ? ` (<b>${escapeHtml(String(lg.result_score))}</b>)` : "";
+    const vs = states[idx];
+    const scoreStr = lg.result_score ? ` (<b>${escapeHtml(String(lg.result_score))}</b>)` : vs.live ? " <i>(LIVE)</i>" : "";
     const sel = escapeHtml(shortSelection(lg.market, lg.selection));
     lines.push(
-      `${idx + 1}. ${ic} <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr} · <code>${sel}</code> @ <b>${Number(lg.odds).toFixed(2)}</b>`
+      `${idx + 1}. ${vs.icon} <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr} · <code>${sel}</code> @ <b>${Number(lg.odds).toFixed(2)}</b>`
     );
   });
 

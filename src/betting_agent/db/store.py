@@ -244,6 +244,7 @@ CREATE TABLE IF NOT EXISTS user_slip_legs (
     market TEXT NOT NULL,
     selection TEXT NOT NULL,
     odds REAL NOT NULL,
+    kickoff_time TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'PENDING',
     result_score TEXT,
     FOREIGN KEY(slip_id) REFERENCES user_slips(id) ON DELETE CASCADE
@@ -499,6 +500,7 @@ POSTGRES_SCHEMA_STATEMENTS = [
         market TEXT NOT NULL,
         selection TEXT NOT NULL,
         odds DOUBLE PRECISION NOT NULL,
+        kickoff_time TEXT NOT NULL DEFAULT '',
         status TEXT NOT NULL DEFAULT 'PENDING',
         result_score TEXT
     )
@@ -613,6 +615,7 @@ class BettingStore:
                     ("referee", "TEXT"),
                 ):
                     cur.execute(f"ALTER TABLE matches ADD COLUMN IF NOT EXISTS {col} {typ}")
+                cur.execute("ALTER TABLE user_slip_legs ADD COLUMN IF NOT EXISTS kickoff_time TEXT NOT NULL DEFAULT ''")
             self.conn.commit()
         else:
             self.conn.executescript(SQLITE_SCHEMA_SQL)
@@ -629,6 +632,9 @@ class BettingStore:
             ):
                 if col not in m_cols:
                     self.conn.execute(f"ALTER TABLE matches ADD COLUMN {col} {typ}")
+            usl_cols = [r[1] for r in self.conn.execute("PRAGMA table_info(user_slip_legs)").fetchall()]
+            if "kickoff_time" not in usl_cols:
+                self.conn.execute("ALTER TABLE user_slip_legs ADD COLUMN kickoff_time TEXT NOT NULL DEFAULT ''")
             self.conn.commit()
 
     def close(self) -> None:
@@ -1664,6 +1670,7 @@ class BettingStore:
                 str(lg.get("market") or ""),
                 str(lg.get("selection") or ""),
                 round(float(lg.get("odds") or 1.01), 3),
+                str(lg.get("kickoff_time") or ""),
                 "PENDING",
             )
             for lg in legs
@@ -1672,8 +1679,8 @@ class BettingStore:
             """
             INSERT INTO user_slip_legs (
                 slip_id, match_id, league_code, match_date,
-                home_team, away_team, market, selection, odds, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                home_team, away_team, market, selection, odds, kickoff_time, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             leg_rows,
         )
