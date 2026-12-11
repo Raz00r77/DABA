@@ -544,19 +544,17 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
 
   const nowMs = Date.now();
   const states = legs.map((lg) => getLegVisualState(lg, nowMs));
-  const barStr = states.map((s) => s.bar).join("");
   const wonCnt = legs.filter((lg) => String(lg.status || "").toUpperCase() === "WON").length;
   const liveCnt = states.filter((s) => s.live).length;
-  const progressLine = `${barStr} · <b>${wonCnt}/${legs.length}</b> presi` + (liveCnt > 0 ? ` · 🔴 <b>${liveCnt} LIVE</b>` : "");
+  const progressTag = ` · 📊 <b>${wonCnt}/${legs.length}</b>` + (liveCnt > 0 ? ` · 🔴 <b>${liveCnt} LIVE</b>` : "");
 
   const summaryLine = st === "OPEN"
-    ? `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 🏆 Pot. <b>${pot.toFixed(2)}€</b>`
-    : `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 💰 Netto: <b>${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}€</b>`;
+    ? `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 🏆 Pot. <b>${pot.toFixed(2)}€</b>${progressTag}`
+    : `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 💰 Netto: <b>${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}€</b>${progressTag}`;
 
   const lines = [
     `🎟 <b>#${slip.id}</b> · ${stLabel} · <b>${prof}</b>`,
     summaryLine,
-    progressLine,
     "━━━━━━━━━━━━━━━━━━━━",
   ];
 
@@ -567,7 +565,7 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
     const dtTag = dtStr ? ` · <i>${escapeHtml(dtStr)}</i>` : "";
     const sel = escapeHtml(shortSelection(lg.market, lg.selection));
     lines.push(
-      `${idx + 1}. ${vs.icon} <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr}${dtTag} · <code>${sel}</code> @ <b>${Number(lg.odds).toFixed(2)}</b>`
+      `${idx + 1}. <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr}${dtTag} · <code>${sel}</code> @ <b>${Number(lg.odds).toFixed(2)}</b> ${vs.bar}`
     );
   });
 
