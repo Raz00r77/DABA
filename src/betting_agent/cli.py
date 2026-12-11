@@ -77,7 +77,7 @@ def cmd_init_db(store: BettingStore) -> None:
     print(f"Database initialized at: {store.db_path}")
 
 
-def cmd_ingest_history(store: BettingStore) -> None:
+def cmd_ingest_history(store: BettingStore, current_only: bool = False) -> None:
     leagues = get_leagues_config(only_enabled=True)
     total_matches = 0
     all_tactics: list[dict] = []
@@ -85,7 +85,8 @@ def cmd_ingest_history(store: BettingStore) -> None:
     for lg in leagues:
         if not lg.seasons_to_fetch or not lg.football_data_code:
             continue
-        for season in lg.seasons_to_fetch:
+        seasons = [lg.seasons_to_fetch[-1]] if current_only else lg.seasons_to_fetch
+        for season in seasons:
             try:
                 records = fetch_football_data_season(lg.football_data_code, season)
             except Exception as exc:
@@ -729,7 +730,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init-db", help="Initialize database schema")
-    sub.add_parser("ingest-history", help="Download historical Serie A/B data & impute Proxy-xG")
+    ih = sub.add_parser("ingest-history", help="Download historical data & impute Proxy-xG")
+    ih.add_argument("--current-only", action="store_true", help="Only fetch the latest/current season per league")
 
     bt = sub.add_parser("backtest", help="Run chronological Walk-Forward backtest")
     bt.add_argument("--league", default="ALL", help="League code (I1, I2, E0, D1, or ALL)")
@@ -772,7 +774,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "init-db":
             cmd_init_db(store)
         elif args.command == "ingest-history":
-            cmd_ingest_history(store)
+            cmd_ingest_history(store, current_only=args.current_only)
         elif args.command == "backtest":
             cmd_backtest(store, league_code=args.league)
         elif args.command == "tune":

@@ -32,7 +32,7 @@ jobs:
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
         run: |
-          betting-agent ingest-history
+          betting-agent ingest-history --current-only
           betting-agent settle --publish
           betting-agent build-dashboard --out docs
 

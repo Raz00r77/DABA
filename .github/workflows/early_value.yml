@@ -28,7 +28,7 @@ jobs:
       - name: Ingest latest historical stats & Proxy-xG
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: betting-agent ingest-history
+        run: betting-agent ingest-history --current-only
 
       - name: Run Early Value Analysis, Build Weekly Pool & Publish
         env:
