@@ -282,6 +282,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     total_predictions = 0
     velocity_by_match: dict[int, dict] = {}
     scheduled_by_id = {int(m["id"]): m for m in scheduled}
+    scheduled_teams = [str(m["home_team"]) for m in scheduled] + [str(m["away_team"]) for m in scheduled]
+    players_by_team = store.get_players_by_teams(scheduled_teams, min_minutes=180)
 
     for m in scheduled:
         m_id = int(m["id"])
@@ -350,8 +352,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
         ref_name = str(m.get("referee") or "").strip()
         ref_prof = ref_profiles_map.get(ref_name) if ref_name else None
-        h_players = store.get_players_for_team(str(m["home_team"]), min_minutes=180)
-        a_players = store.get_players_for_team(str(m["away_team"]), min_minutes=180)
+        h_players = players_by_team.get(str(m["home_team"]), [])
+        a_players = players_by_team.get(str(m["away_team"]), [])
         props_out = generate_match_props_and_profile(
             match_row=m,
             home_metrics=team_metrics_map.get(str(m["home_team"])),

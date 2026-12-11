@@ -1374,22 +1374,33 @@ class BettingStore:
             self.conn.commit()
 
     def get_players_for_team(self, team_name: str, min_minutes: int = 180) -> list[dict[str, Any]]:
+        return self.get_players_by_teams([team_name], min_minutes=min_minutes).get(team_name, [])
+
+    def get_players_by_teams(
+        self, team_names: list[str], min_minutes: int = 180
+    ) -> dict[str, list[dict[str, Any]]]:
+        unique_teams = [t for t in dict.fromkeys(team_names) if t]
+        if not unique_teams:
+            return {}
+        placeholders = ", ".join("?" for _ in unique_teams)
         rows = self._exec(
-            """
+            f"""
             SELECT * FROM player_season_stats
-            WHERE team_name = ? AND minutes_played >= ?
-            ORDER BY season DESC, minutes_played DESC, shots_per90 DESC
+            WHERE team_name IN ({placeholders}) AND minutes_played >= ?
+            ORDER BY team_name ASC, season DESC, minutes_played DESC, shots_per90 DESC
             """,
-            (team_name, min_minutes),
+            (*unique_teams, min_minutes),
         ).fetchall()
-        seen: set[str] = set()
-        out: list[dict[str, Any]] = []
+        out: dict[str, list[dict[str, Any]]] = {t: [] for t in unique_teams}
+        seen_by_team: dict[str, set[str]] = {t: set() for t in unique_teams}
         for r in rows:
+            tname = str(r["team_name"])
             pname = str(r["player_name"])
+            seen = seen_by_team.setdefault(tname, set())
             if pname in seen:
                 continue
             seen.add(pname)
-            out.append(dict(r))
+            out.setdefault(tname, []).append(dict(r))
         return out
 
     def save_prop_signals(self, signals: list[dict[str, Any]], model_version: str = "v2.1") -> int:
