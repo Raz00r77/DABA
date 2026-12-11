@@ -115,3 +115,59 @@ leagues:
     api_football_id: 61
     has_real_xg: true
     seasons_to_fetch: ["2223", "2324", "2425", "2526", "2627"]
+
+  - code: "E1"
+    name: "Championship"
+    country: "England"
+    enabled: true
+    is_cup: false
+    midweek_only: false
+    league_strength: -0.18
+    football_data_code: "E1"
+    understat_slug: null
+    odds_api_key: "soccer_efl_champ"
+    api_football_id: 40
+    has_real_xg: false
+    seasons_to_fetch: ["2223", "2324", "2425", "2526", "2627"]
+
+  - code: "N1"
+    name: "Eredivisie"
+    country: "Netherlands"
+    enabled: true
+    is_cup: false
+    midweek_only: false
+    league_strength: -0.10
+    football_data_code: "N1"
+    understat_slug: null
+    odds_api_key: "soccer_netherlands_eredivisie"
+    api_football_id: 88
+    has_real_xg: false
+    seasons_to_fetch: ["2223", "2324", "2425", "2526", "2627"]
+
+  - code: "P1"
+    name: "Liga Portugal"
+    country: "Portugal"
+    enabled: true
+    is_cup: false
+    midweek_only: false
+    league_strength: -0.12
+    football_data_code: "P1"
+    understat_slug: null
+    odds_api_key: "soccer_portugal_primeira_liga"
+    api_football_id: 94
+    has_real_xg: false
+    seasons_to_fetch: ["2223", "2324", "2425", "2526", "2627"]
+
+  - code: "B1"
+    name: "Jupiler Pro League"
+    country: "Belgium"
+    enabled: true
+    is_cup: false
+    midweek_only: false
+    league_strength: -0.15
+    football_data_code: "B1"
+    understat_slug: null
+    odds_api_key: "soccer_belgium_first_div"
+    api_football_id: 144
+    has_real_xg: false
+    seasons_to_fetch: ["2223", "2324", "2425", "2526", "2627"]

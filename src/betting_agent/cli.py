@@ -181,6 +181,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     # 1. Fetch live odds if API key is present (midweek_only cups fetched only Tue-Thu UTC)
     utc_weekday = datetime.now(timezone.utc).weekday()  # 0=Mon, 1=Tue, 2=Wed, 3=Thu
     snapshotted_match_ids: set[int] = set()
+    kickoff_by_match_id: dict[int, str] = {}
     total_odds_snapshots = 0
     if env.the_odds_api_key:
         odds_client = TheOddsApiClient(api_key=env.the_odds_api_key, store=store)
@@ -209,6 +210,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                             sharp_away=q.sharp_away,
                         )
                     )
+                    if q.commence_time:
+                        kickoff_by_match_id[m_id] = str(q.commence_time)
                     total_odds_snapshots += store.save_odds_snapshots(m_id, q.bookmaker_quotes)
                     snapshotted_match_ids.add(m_id)
             except Exception as exc:
@@ -325,13 +328,16 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         store.save_prediction(m_id, pred, model_version="v2.0")
         total_predictions += 1
 
-        all_candidates.extend(
-            extract_candidates(m, pred, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
-        )
+        extracted = extract_candidates(m, pred, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
+        ko_str = kickoff_by_match_id.get(m_id, "")
+        for cand in extracted:
+            cand.kickoff_time = ko_str
+        all_candidates.extend(extracted)
         match_sum = {
             "match_id": m_id,
             "league": str(m["league_code"]),
             "match_date": str(m["match_date"]),
+            "kickoff_time": ko_str,
             "match": f"{m['home_team']} - {m['away_team']}",
             "xg": f"{pred.expected_home_goals:.2f}-{pred.expected_away_goals:.2f}",
             "prob_1": round(pred.prob_home * 100, 1),
@@ -359,6 +365,9 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                 "po25": match_sum["prob_over25"],
             },
         )
+        for sig in props_out["signals"]:
+            sig["kickoff_time"] = ko_str
+        props_out["dossier"]["kickoff_time"] = ko_str
         all_prop_signals.extend(props_out["signals"])
         match_dossiers[str(m_id)] = props_out["dossier"]
     saved_props = store.save_prop_signals(all_prop_signals, model_version="v2.1")
@@ -401,18 +410,24 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     tags_map = {k: v["tags"] for k, v in insights.items()}
 
     # Save pre-computed weekly pool for zero-API-cost Telegram group bot queries
-    # Exclude past and same-day matches (match_date > today)
-    tomorrow_str = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%d")
-    weekly_min_date = tomorrow_str if env.the_odds_api_key else None
+    # Include matches starting >= 1 hour from now and within max_days_ahead (e.g. 10 days)
+    now_utc = datetime.now(timezone.utc)
+    today_str = now_utc.strftime("%Y-%m-%d")
+    min_kickoff_iso = (now_utc + timedelta(hours=cfg.min_kickoff_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    max_date_str = (now_utc + timedelta(days=cfg.max_days_ahead)).strftime("%Y-%m-%d")
     weekly_payload = build_weekly_pool_payload(
         filtered_candidates,
         matches_summary=matches_summary,
         reasons=leg_reasons,
         radar=radar_data,
         tags_map=tags_map,
-        min_match_date=weekly_min_date,
+        min_match_date=today_str if env.the_odds_api_key else None,
         props_signals=all_prop_signals,
         match_dossiers=match_dossiers,
+        cfg=cfg,
+        max_match_date=max_date_str if env.the_odds_api_key else None,
+        min_kickoff_iso=min_kickoff_iso if env.the_odds_api_key else None,
+        kickoff_times=kickoff_by_match_id,
     )
     pool_path = save_weekly_pool(weekly_payload, output_dir="docs")
     rag_payload = build_rag_context(finished, scheduled)
@@ -440,11 +455,17 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             f"[SHADOW META_ALLOC] settled={meta_alloc.total_settled}/{cfg.meta_allocation.min_samples} "
             f"| preview=({', '.join(shadow_notes) or 'none'}) [not applied]"
         )
-    portfolio_candidates = (
-        [c for c in filtered_candidates if str(c.match_date)[:10] >= tomorrow_str]
-        if env.the_odds_api_key
-        else filtered_candidates
-    )
+    if env.the_odds_api_key:
+        portfolio_candidates = [
+            c for c in filtered_candidates
+            if str(c.match_date)[:10] <= max_date_str
+            and (
+                (c.kickoff_time and c.kickoff_time >= min_kickoff_iso)
+                or (not c.kickoff_time and str(c.match_date)[:10] >= today_str)
+            )
+        ]
+    else:
+        portfolio_candidates = filtered_candidates
     portfolio = build_portfolio(portfolio_candidates, cfg=cfg, meta_allocator=active_meta)
     if not portfolio:
         print("No +EV picks met the strict threshold today.")

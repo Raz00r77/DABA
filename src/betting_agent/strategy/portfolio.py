@@ -28,6 +28,7 @@ class BetCandidate:
     expected_home_goals: float
     expected_away_goals: float
     uncertainty: float = 0.0
+    kickoff_time: str = ""
 
 
 @dataclass

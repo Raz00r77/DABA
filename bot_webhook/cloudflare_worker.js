@@ -144,6 +144,10 @@ const LEAGUE_LABELS = {
   D1: "Bundesliga",
   SP1: "La Liga",
   F1: "Ligue 1",
+  E1: "Championship",
+  N1: "Eredivisie",
+  P1: "Liga Portugal",
+  B1: "Pro League",
   UCL: "Champions League",
   UEL: "Europa League",
 };
@@ -151,7 +155,7 @@ const LEAGUE_LABELS = {
 const LEAGUE_FILTER_GROUPS = {
   ALL: null,
   IT: ["I1", "I2"],
-  EU: ["E0", "D1", "SP1", "F1"],
+  EU: ["E0", "D1", "SP1", "F1", "E1", "N1", "P1", "B1"],
   CUPS: ["UCL", "UEL"],
 };
 
@@ -162,18 +166,43 @@ function humanizeLeague(code) {
   return LEAGUE_LABELS[c] || c;
 }
 
-function formatDateIt(isoDate) {
+function formatDateIt(isoDate, kickoffTime = "") {
   const raw = String(isoDate || "").slice(0, 10);
   const parts = raw.split("-");
   if (parts.length !== 3) return raw;
   const mIdx = parseInt(parts[1], 10) - 1;
   const day = parseInt(parts[2], 10);
   if (isNaN(day) || mIdx < 0 || mIdx > 11) return raw;
-  return `${day} ${MONTHS_IT[mIdx]}`;
+  let dateLabel = `${day} ${MONTHS_IT[mIdx]}`;
+  if (kickoffTime && String(kickoffTime).includes("T")) {
+    const ms = Date.parse(String(kickoffTime));
+    if (!isNaN(ms)) {
+      const timeStr = new Intl.DateTimeFormat("it-IT", {
+        timeZone: "Europe/Rome",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date(ms));
+      dateLabel += ` ${timeStr}`;
+    }
+  }
+  return dateLabel;
 }
 
 function isFutureMatch(item, todayRome) {
   const d = String(item?.match_date || "").slice(0, 10);
+  const maxDateRome = getRomeFutureDateStr(10);
+  if (d && d > maxDateRome) {
+    return false;
+  }
+  const ko = item?.kickoff_time;
+  if (ko && String(ko).includes("T")) {
+    const koMs = Date.parse(String(ko));
+    if (!isNaN(koMs)) {
+      const minKickoffMs = Date.now() + 60 * 60 * 1000;
+      return koMs >= minKickoffMs;
+    }
+  }
   if (!d) return true;
   return d > todayRome;
 }
@@ -187,9 +216,13 @@ function normalizeLeagueFilter(raw) {
   if (["i1", "seriea"].includes(s)) return "I1";
   if (["i2", "serieb"].includes(s)) return "I2";
   if (["e0", "premier", "premierleague", "inghilterra"].includes(s)) return "E0";
+  if (["e1", "champ", "championship"].includes(s)) return "E1";
   if (["d1", "bundes", "bundesliga", "germania"].includes(s)) return "D1";
   if (["sp1", "liga", "laliga", "spagna"].includes(s)) return "SP1";
   if (["f1", "ligue1", "francia"].includes(s)) return "F1";
+  if (["n1", "eredivisie", "olanda", "paesibassi"].includes(s)) return "N1";
+  if (["p1", "portogallo", "ligaportugal", "primeiraliga"].includes(s)) return "P1";
+  if (["b1", "belgio", "proleague", "jupiler"].includes(s)) return "B1";
   if (["ucl", "champions", "championsleague"].includes(s)) return "UCL";
   if (["uel", "europaleague"].includes(s)) return "UEL";
   return null;
@@ -557,7 +590,7 @@ function formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter = "ALL", 
     const badgeStr = leg.badge ? ` · ${escapeHtml(leg.badge)}` : "";
     const humanPick = humanizeSelection(leg);
     const leagueName = escapeHtml(humanizeLeague(leg.league));
-    const dateIt = escapeHtml(formatDateIt(leg.match_date));
+    const dateIt = escapeHtml(formatDateIt(leg.match_date, leg.kickoff_time));
     const conf = humanizeConfidence(leg.model_prob);
     const reasonText = escapeHtml(humanizeReason(leg));
     lines.push(
@@ -586,7 +619,7 @@ function formatSlip(slip, stakeEur) {
 
   const lines = [
     `🎟 <b>SCHEDINA PRONTA — ${escapeHtml(slip.profile)}</b>`,
-    `📌 <b>${slip.legs_count} partite selezionate</b> tra i prossimi turni (solo gare future, max 1 giocata a partita)`,
+    `📌 <b>${slip.legs_count} partite selezionate</b> tra i prossimi turni (kickoff ≥ 1h, max 10gg)`,
     "",
   ];
 
@@ -594,7 +627,7 @@ function formatSlip(slip, stakeEur) {
     const badgeStr = leg.badge ? ` · ${escapeHtml(leg.badge)}` : "";
     const humanPick = humanizeSelection(leg);
     const leagueName = escapeHtml(humanizeLeague(leg.league));
-    const dateIt = escapeHtml(formatDateIt(leg.match_date));
+    const dateIt = escapeHtml(formatDateIt(leg.match_date, leg.kickoff_time));
     const conf = humanizeConfidence(leg.model_prob);
     const reasonText = escapeHtml(humanizeReason(leg));
     lines.push(
@@ -706,7 +739,7 @@ function formatPropsView(pool, category = "ALL", leagueFilter = "ALL") {
       const probPct = (Number(s.model_prob || 0) * 100).toFixed(0);
       lines.push(
         `${idx + 1}. ${icon} <b>${escapeHtml(s.selection)}</b>\n` +
-          `   ⚽ ${escapeHtml(s.match)} (${escapeHtml(humanizeLeague(s.league))} · ${escapeHtml(formatDateIt(s.match_date))})\n` +
+          `   ⚽ ${escapeHtml(s.match)} (${escapeHtml(humanizeLeague(s.league))} · ${escapeHtml(formatDateIt(s.match_date, s.kickoff_time))})\n` +
           `   🏷 Probabilità stimata: <b>${probPct}%</b> · Quota Min. ADM: <b>${Number(s.min_fair_odds).toFixed(2)}</b>\n` +
           `   💬 <i>${escapeHtml(s.rationale)}</i>`
       );
@@ -750,7 +783,7 @@ function formatMatchPicker(pool) {
   list.slice(0, 8).forEach((m) => {
     const mId = m.match_id;
     const lg = humanizeLeague(m.league);
-    const dt = formatDateIt(m.match_date);
+    const dt = formatDateIt(m.match_date, m.kickoff_time);
     lines.push(`• (${escapeHtml(lg)} · ${escapeHtml(dt)}) <b>${escapeHtml(m.match)}</b>`);
     rows.push([{ text: `⚽ ${m.match} (${lg})`, callback_data: `m:${mId}:ov` }]);
   });
@@ -769,7 +802,7 @@ function formatMatchDossierTab(pool, matchId, tab = "ov", profKey = "conservativ
   const activeProf = normalizeStrictProfile(profKey) || "conservativo";
   const badges = (d.badges || []).length ? `\n🏷 ${d.badges.map(escapeHtml).join(" · ")}` : "";
   const header =
-    `🔎 <b>${escapeHtml(d.match)}</b> (${escapeHtml(humanizeLeague(d.league))} · ${escapeHtml(formatDateIt(d.match_date))})` +
+    `🔎 <b>${escapeHtml(d.match)}</b> (${escapeHtml(humanizeLeague(d.league))} · ${escapeHtml(formatDateIt(d.match_date, d.kickoff_time))})` +
     badges;
 
   const lines = [header, ""];
@@ -888,7 +921,7 @@ function formatMatchDossierTab(pool, matchId, tab = "ov", profKey = "conservativ
 function formatHelp(savedStake) {
   return (
     "⚽ <b>GUIDA COMPLETA — Deep Analysis Betting Bot</b>\n" +
-    "<i>Campionati coperti: Serie A, Serie B, Premier League, Bundesliga, La Liga, Ligue 1, Champions &amp; Europa League</i>\n\n" +
+    "<i>10 Campionati (Serie A, Serie B, Premier, Championship, Bundesliga, La Liga, Ligue 1, Eredivisie, Liga Portugal, Pro League) + Champions &amp; Europa League</i>\n\n" +
     "━━━━━━━━━━━━━━━━━━━━\n" +
     "🎟 <b>1. GENERARE SCHEDINE (1-Click)</b>\n" +
     "• <code>/schedina</code> — Genera la schedina <b>Smart</b> con la tua puntata predefinita (<b>" +
@@ -932,13 +965,18 @@ async function fetchJson(url) {
   return res.json();
 }
 
-function getRomeDateStr() {
+function getRomeFutureDateStr(daysAhead = 0) {
+  const target = new Date(Date.now() + Number(daysAhead || 0) * 86400 * 1000);
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Rome",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(new Date());
+  }).format(target);
+}
+
+function getRomeDateStr() {
+  return getRomeFutureDateStr(0);
 }
 
 async function checkAndReserveAskQuota(env, userId, userLimit, globalLimit) {
@@ -1474,7 +1512,7 @@ export default {
             const win = (stakeEur * Number(s.odds)).toFixed(2);
             const reasonText = escapeHtml(humanizeReason(s));
             lines.push(
-              `${i + 1}. ⚽ <b>${escapeHtml(s.match)}</b> (${escapeHtml(humanizeLeague(s.league))} · ${escapeHtml(formatDateIt(s.match_date))})\n` +
+              `${i + 1}. ⚽ <b>${escapeHtml(s.match)}</b> (${escapeHtml(humanizeLeague(s.league))} · ${escapeHtml(formatDateIt(s.match_date, s.kickoff_time))})\n` +
                 `   ✅ <b>Giocata: ${humanizeSelection(s)}</b>\n` +
                 `   🏷 Quota: <b>${s.odds}</b> (giocabile fino a ${s.min_odds}) · Affidabilità: <b>${humanizeConfidence(s.model_prob)}</b>\n` +
                 `   💵 Con <b>${stakeEur.toFixed(2)} €</b> puoi vincere <b>${win} €</b>\n` +
@@ -1493,7 +1531,7 @@ export default {
           const lines = ["📋 <b>PROSSIMI MATCH IN PROGRAMMA</b>", ""];
           futureMatches.slice(0, 14).forEach((m) => {
             lines.push(
-              `• (${escapeHtml(humanizeLeague(m.league))} · ${escapeHtml(formatDateIt(m.match_date))}) <b>${escapeHtml(m.match)}</b>\n` +
+              `• (${escapeHtml(humanizeLeague(m.league))} · ${escapeHtml(formatDateIt(m.match_date, m.kickoff_time))}) <b>${escapeHtml(m.match)}</b>\n` +
                 `  Probabilità 1/X/2: ${m.prob_1}% · ${m.prob_x}% · ${m.prob_2}% | Over 2.5: ${m.prob_over25}%`
             );
           });

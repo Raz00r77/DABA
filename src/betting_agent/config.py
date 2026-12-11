@@ -199,6 +199,8 @@ class StrategyConfig:
     meta_allocation: MetaAllocationConfig = field(default_factory=MetaAllocationConfig)
     league_overrides: dict[str, dict[str, float]] = field(default_factory=dict)
     default_operating_mode: str = "mix"
+    min_kickoff_hours: float = 1.0
+    max_days_ahead: int = 10
     risk_profiles: dict[str, RiskProfileConfig] = field(default_factory=default_risk_profiles)
 
 
@@ -357,6 +359,8 @@ def get_strategy_config() -> StrategyConfig:
                 risk_profiles[str(name).lower()] = RiskProfileConfig(**item)
     op_mode = raw.get("operating_mode", {})
     default_mode = str(op_mode.get("default", "mix")).lower() if isinstance(op_mode, dict) else "mix"
+    min_kickoff_hours = float(op_mode.get("min_kickoff_hours", 1.0)) if isinstance(op_mode, dict) else 1.0
+    max_days_ahead = int(op_mode.get("max_days_ahead", 10)) if isinstance(op_mode, dict) else 10
     return StrategyConfig(
         model=ModelStrategyConfig(**raw.get("model", {})),
         value_filter=ValueFilterConfig(**raw.get("value_filter", {})),
@@ -368,6 +372,8 @@ def get_strategy_config() -> StrategyConfig:
         meta_allocation=MetaAllocationConfig(**raw.get("meta_allocation", {})),
         league_overrides=raw.get("league_overrides", {}),
         default_operating_mode=default_mode,
+        min_kickoff_hours=min_kickoff_hours,
+        max_days_ahead=max_days_ahead,
         risk_profiles=risk_profiles,
     )
 

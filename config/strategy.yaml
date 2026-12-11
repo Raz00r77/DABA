@@ -104,9 +104,35 @@ league_overrides:
     defense_half_life_days: 230.0
     xg_blend_weight: 0.65
     min_ev_single: 0.035
+  E1:
+    half_life_days: 150.0
+    attack_half_life_days: 135.0
+    defense_half_life_days: 215.0
+    xg_blend_weight: 0.55
+    min_ev_single: 0.038
+  N1:
+    half_life_days: 160.0
+    attack_half_life_days: 140.0
+    defense_half_life_days: 225.0
+    xg_blend_weight: 0.55
+    min_ev_single: 0.038
+  P1:
+    half_life_days: 165.0
+    attack_half_life_days: 145.0
+    defense_half_life_days: 230.0
+    xg_blend_weight: 0.55
+    min_ev_single: 0.038
+  B1:
+    half_life_days: 155.0
+    attack_half_life_days: 135.0
+    defense_half_life_days: 220.0
+    xg_blend_weight: 0.55
+    min_ev_single: 0.038
 
 operating_mode:
   default: "mix"                     # "mix" (comportamento attuale) | "profilo" (cut rigidi)
+  min_kickoff_hours: 1.0             # Include gare di oggi se iniziano almeno tra 1 ora
+  max_days_ahead: 10                 # Esclude gare troppo lontane (es. tra 3-4 settimane)
 
 risk_profiles:
   conservativo:

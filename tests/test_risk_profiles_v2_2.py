@@ -186,6 +186,51 @@ class TestRiskProfilesV22(unittest.TestCase):
         self.assertFalse(payload["match_profile_picks"]["5"]["conservativo"]["found"])
         self.assertTrue(payload["match_profile_picks"]["5"]["aggressivo"]["found"])
 
+    def test_v222_expanded_leagues_min_matches_and_kickoff_window(self) -> None:
+        from datetime import datetime, timedelta, timezone
+        from betting_agent.config import get_leagues_config
+
+        enabled_codes = {lg.code for lg in get_leagues_config(only_enabled=True)}
+        for code in ("E1", "N1", "P1", "B1"):
+            self.assertIn(code, enabled_codes)
+            self.assertIn(code, self.cfg.league_overrides)
+
+        # Model minimum sample constraint remains strictly at 6 matches
+        self.assertEqual(self.cfg.model.min_team_matches, 6)
+        self.assertAlmostEqual(self.cfg.min_kickoff_hours, 1.0)
+        self.assertEqual(self.cfg.max_days_ahead, 10)
+
+        now_utc = datetime(2026, 12, 11, 14, 0, tzinfo=timezone.utc)
+        today_str = now_utc.strftime("%Y-%m-%d")
+        min_ko_iso = (now_utc + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        max_date_str = (now_utc + timedelta(days=10)).strftime("%Y-%m-%d")
+
+        # Match 10: same day, kickoff +2h -> MUST BE INCLUDED
+        # Match 11: same day, kickoff +30m -> MUST BE EXCLUDED (< 1h)
+        # Match 12: +25 days ahead -> MUST BE EXCLUDED (> 10d)
+        c10 = _cand(10, "E1", "Leeds", "Burnley", "1X2", "HOME", 1.85, 0.58, 0.073)
+        c10.match_date = today_str
+        c10.kickoff_time = (now_utc + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        c11 = _cand(11, "N1", "Ajax", "Utrecht", "1X2", "HOME", 1.80, 0.60, 0.080)
+        c11.match_date = today_str
+        c11.kickoff_time = (now_utc + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        c12 = _cand(12, "P1", "Porto", "Braga", "1X2", "HOME", 1.90, 0.56, 0.064)
+        c12.match_date = (now_utc + timedelta(days=25)).strftime("%Y-%m-%d")
+        c12.kickoff_time = (now_utc + timedelta(days=25)).strftime("%Y-%m-%dT20:00:00Z")
+
+        payload = build_weekly_pool_payload(
+            [c10, c11, c12],
+            min_match_date=today_str,
+            max_match_date=max_date_str,
+            min_kickoff_iso=min_ko_iso,
+            kickoff_times={10: c10.kickoff_time, 11: c11.kickoff_time, 12: c12.kickoff_time},
+            cfg=self.cfg,
+        )
+        ranked_ids = {c["match_id"] for c in payload["ranked_candidates"]}
+        self.assertEqual(ranked_ids, {10})
+
 
 if __name__ == "__main__":
     unittest.main()

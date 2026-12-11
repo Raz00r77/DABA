@@ -100,6 +100,7 @@ def _leg_to_dict(
         "match_id": leg.match_id,
         "league": leg.league_code,
         "match_date": leg.match_date,
+        "kickoff_time": leg.kickoff_time,
         "match": f"{leg.home_team} - {leg.away_team}",
         "market": leg.market,
         "selection": leg.selection,

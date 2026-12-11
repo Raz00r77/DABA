@@ -59,6 +59,7 @@ def _leg_dict(
         "match_id": leg.match_id,
         "league": leg.league_code,
         "match_date": leg.match_date,
+        "kickoff_time": leg.kickoff_time,
         "match": f"{leg.home_team} - {leg.away_team}",
         "market": leg.market,
         "selection": leg.selection,
@@ -141,6 +142,37 @@ def _build_slip_from_pool(
     }
 
 
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    if not raw or "T" not in str(raw):
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _within_time_window(
+    match_date: str | None,
+    kickoff_time: str | None,
+    min_match_date: str | None,
+    max_match_date: str | None,
+    min_kickoff_iso: str | None,
+) -> bool:
+    d_str = str(match_date or "")[:10]
+    if max_match_date and d_str and d_str > str(max_match_date)[:10]:
+        return False
+    min_ko_dt = _parse_iso_utc(min_kickoff_iso)
+    ko_dt = _parse_iso_utc(kickoff_time)
+    if min_ko_dt is not None and ko_dt is not None:
+        return ko_dt >= min_ko_dt
+    if min_match_date and d_str:
+        return d_str >= str(min_match_date)[:10]
+    return True
+
+
 def build_weekly_pool_payload(
     candidates: list[BetCandidate],
     matches_summary: list[dict[str, Any]] | None = None,
@@ -151,6 +183,9 @@ def build_weekly_pool_payload(
     props_signals: list[dict[str, Any]] | None = None,
     match_dossiers: dict[str, dict[str, Any]] | None = None,
     cfg: StrategyConfig | None = None,
+    max_match_date: str | None = None,
+    min_kickoff_iso: str | None = None,
+    kickoff_times: dict[int, str] | None = None,
 ) -> dict[str, Any]:
     """Build complete weekly JSON payload consumed by Telegram bot webhook at 0 API cost."""
     reasons = reasons or {}
@@ -159,22 +194,47 @@ def build_weekly_pool_payload(
     badges: dict[str, str] = radar.get("match_badges", {})
     props_signals = props_signals or []
     match_dossiers = match_dossiers or {}
+    kickoff_times = kickoff_times or {}
 
-    if min_match_date:
-        cutoff = str(min_match_date)[:10]
-        candidates = [c for c in candidates if str(c.match_date)[:10] >= cutoff]
+    for c in candidates:
+        if not c.kickoff_time and int(c.match_id) in kickoff_times:
+            c.kickoff_time = str(kickoff_times[int(c.match_id)])
+
+    if min_match_date or max_match_date or min_kickoff_iso:
+        candidates = [
+            c for c in candidates
+            if _within_time_window(c.match_date, c.kickoff_time, min_match_date, max_match_date, min_kickoff_iso)
+        ]
         if matches_summary is not None:
             matches_summary = [
                 m for m in matches_summary
-                if not m.get("match_date") or str(m["match_date"])[:10] >= cutoff
+                if _within_time_window(
+                    m.get("match_date"),
+                    m.get("kickoff_time") or kickoff_times.get(int(m.get("match_id", 0)), ""),
+                    min_match_date,
+                    max_match_date,
+                    min_kickoff_iso,
+                )
             ]
         props_signals = [
             s for s in props_signals
-            if not s.get("match_date") or str(s["match_date"])[:10] >= cutoff
+            if _within_time_window(
+                s.get("match_date"),
+                s.get("kickoff_time") or kickoff_times.get(int(s.get("match_id", 0)), ""),
+                min_match_date,
+                max_match_date,
+                min_kickoff_iso,
+            )
         ]
         match_dossiers = {
             k: v for k, v in match_dossiers.items()
-            if not v.get("match_date") or str(v["match_date"])[:10] >= cutoff
+            if _within_time_window(
+                v.get("match_date"),
+                v.get("kickoff_time") or kickoff_times.get(int(v.get("match_id", 0)), ""),
+                min_match_date,
+                max_match_date,
+                min_kickoff_iso,
+            )
         }
 
     # 1. Best single value bets (bounded EV <= +25%)
