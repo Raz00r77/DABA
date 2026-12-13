@@ -116,6 +116,17 @@ class MetaAllocationConfig:
 
 
 @dataclass
+class GraphTensorConfig:
+    enabled: bool = False
+    shadow_mode: bool = True
+    graph_weight: float = 0.45
+    vector_weight: float = 0.35
+    tensor_weight: float = 0.20
+    max_log_shift: float = 0.10
+    min_training_matches: int = 60
+
+
+@dataclass
 class RiskProfileConfig:
     label: str = ""
     min_odds: float = 1.18
@@ -197,6 +208,7 @@ class StrategyConfig:
     agent: AgentConfig = field(default_factory=AgentConfig)
     residual_ml: ResidualMLConfig = field(default_factory=ResidualMLConfig)
     meta_allocation: MetaAllocationConfig = field(default_factory=MetaAllocationConfig)
+    graph_tensor: GraphTensorConfig = field(default_factory=GraphTensorConfig)
     league_overrides: dict[str, dict[str, float]] = field(default_factory=dict)
     default_operating_mode: str = "mix"
     min_kickoff_hours: float = 1.0
@@ -370,6 +382,7 @@ def get_strategy_config() -> StrategyConfig:
         agent=AgentConfig(**raw.get("agent", {})),
         residual_ml=ResidualMLConfig(**raw.get("residual_ml", {})),
         meta_allocation=MetaAllocationConfig(**raw.get("meta_allocation", {})),
+        graph_tensor=GraphTensorConfig(**(raw.get("graph_tensor") or {})),
         league_overrides=raw.get("league_overrides", {}),
         default_operating_mode=default_mode,
         min_kickoff_hours=min_kickoff_hours,

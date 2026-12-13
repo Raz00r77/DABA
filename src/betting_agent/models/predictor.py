@@ -10,6 +10,7 @@ from typing import Any
 from betting_agent.models.devig import devig
 from betting_agent.models.dixon_coles import DixonColesModel, compute_bivariate_markets
 from betting_agent.models.elo import EloTracker
+from betting_agent.models.graph_tensor import GraphTensorAdjustment, GraphVectorTensorEngine
 
 
 @dataclass
@@ -261,6 +262,11 @@ class MatchPredictor:
         xg_blend_weight: float = 0.65,
         league_strengths: dict[str, float] | None = None,
         enable_temperature_calibration: bool = False,
+        enable_graph_tensor: bool = False,
+        graph_tensor_shadow: bool = False,
+        graph_tensor_weights: tuple[float, float, float] = (0.45, 0.35, 0.20),
+        graph_tensor_max_shift: float = 0.10,
+        graph_tensor_min_matches: int = 60,
     ) -> None:
         self.dc_weight = dc_weight
         self.elo_weight = elo_weight
@@ -282,6 +288,20 @@ class MatchPredictor:
         self.team_league: dict[str, str] = {}
         self.team_match_counts: dict[str, int] = {}
         self.h2h_matches: dict[frozenset[str], list[dict[str, Any]]] = {}
+        # v3.0 Spectral Graph / Vector Space / CP-3 Tensor residual engine
+        self.enable_graph_tensor = enable_graph_tensor
+        self.graph_tensor_shadow = graph_tensor_shadow
+        self.graph_tensor: GraphVectorTensorEngine | None = None
+        if enable_graph_tensor:
+            gw, vw, tw = graph_tensor_weights
+            self.graph_tensor = GraphVectorTensorEngine(
+                graph_weight=gw,
+                vector_weight=vw,
+                tensor_weight=tw,
+                max_log_shift=graph_tensor_max_shift,
+                min_training_matches=graph_tensor_min_matches,
+            )
+        self.last_graph_tensor_adj: GraphTensorAdjustment | None = None
 
     def _raw_blend_1x2(
         self,
@@ -389,6 +409,8 @@ class MatchPredictor:
         ).fit(finished, as_of_date=as_of_date)
         self.elo = EloTracker()
         self.elo.fit_matches(finished)
+        if self.graph_tensor is not None:
+            self.graph_tensor.fit(finished, as_of_date=as_of_date)
         return self
 
     def has_sufficient_history(
@@ -494,9 +516,19 @@ class MatchPredictor:
         if abs(h2h_mh - 1.0) > 1e-4 or abs(h2h_ma - 1.0) > 1e-4:
             exp_h = round(exp_h * h2h_mh, 4)
             exp_a = round(exp_a * h2h_ma, 4)
-            grid = compute_bivariate_markets(exp_h, exp_a, rho=self.dc.rho, max_goals=self.dc.max_goals)
-        else:
-            grid = compute_bivariate_markets(exp_h, exp_a, rho=self.dc.rho, max_goals=self.dc.max_goals)
+
+        # v3.0 bounded multiplicative log-residual (graph + R^5 vector space + CP-3 tensor)
+        self.last_graph_tensor_adj = None
+        if self.graph_tensor is not None and self.graph_tensor.is_fitted:
+            gt_adj = self.graph_tensor.predict_adjustment(
+                home_team, away_team, match_date=match_date, league_code=match_league_code
+            )
+            self.last_graph_tensor_adj = gt_adj
+            if not self.graph_tensor_shadow and not gt_adj.is_neutral:
+                exp_h = round(exp_h * math.exp(gt_adj.delta_home), 4)
+                exp_a = round(exp_a * math.exp(gt_adj.delta_away), 4)
+
+        grid = compute_bivariate_markets(exp_h, exp_a, rho=self.dc.rho, max_goals=self.dc.max_goals)
 
         w_dc = self.dc_weight
         w_el = self.elo_weight

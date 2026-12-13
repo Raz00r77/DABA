@@ -49,6 +49,9 @@ def run_walk_forward_backtest(
     market_shrinkage_weight: float = 0.0,
     uncertainty_penalty_z: float = 0.0,
     enable_residual_ml: bool = False,
+    enable_graph_tensor: bool = False,
+    graph_tensor_weights: tuple[float, float, float] = (0.45, 0.35, 0.20),
+    graph_tensor_max_shift: float = 0.10,
 ) -> BacktestResult:
     """Simulate chronological walk-forward prediction & +EV betting."""
     ordered = sorted(
@@ -86,6 +89,9 @@ def run_walk_forward_backtest(
         defense_half_life_days=defense_half_life_days,
         xg_blend_weight=xg_blend_weight,
         enable_temperature_calibration=enable_temperature_calibration,
+        enable_graph_tensor=enable_graph_tensor,
+        graph_tensor_weights=graph_tensor_weights,
+        graph_tensor_max_shift=graph_tensor_max_shift,
     )
     predictor.fit(ordered[:warmup_matches], as_of_date=ordered[warmup_matches]["match_date"])
 

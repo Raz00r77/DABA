@@ -272,7 +272,24 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         xg_blend_weight=cfg.model.xg_blend_weight,
         league_strengths=league_strengths,
         enable_temperature_calibration=cfg.model.enable_temperature_calibration,
+        enable_graph_tensor=cfg.graph_tensor.enabled or cfg.graph_tensor.shadow_mode,
+        graph_tensor_shadow=not cfg.graph_tensor.enabled,
+        graph_tensor_weights=(
+            cfg.graph_tensor.graph_weight,
+            cfg.graph_tensor.vector_weight,
+            cfg.graph_tensor.tensor_weight,
+        ),
+        graph_tensor_max_shift=cfg.graph_tensor.max_log_shift,
+        graph_tensor_min_matches=cfg.graph_tensor.min_training_matches,
     ).fit(finished)
+    if predictor.graph_tensor is not None:
+        gt_diag = predictor.graph_tensor.diagnostics()
+        gt_mode = "LIVE" if cfg.graph_tensor.enabled else "SHADOW"
+        print(
+            f"[GRAPH-TENSOR v3.0 {gt_mode}] fitted={gt_diag['fitted']} n={gt_diag['n_training']} "
+            f"teams={gt_diag['teams']} intransitivity={gt_diag['intransitivity_ratio']:.3f} "
+            f"tensor={gt_diag['tensor_active']} hodge_top3={gt_diag['hodge_top3']}"
+        )
 
     residual_model: ResidualAlphaModel | None = None
     residual_shadow = (not cfg.residual_ml.enabled) and cfg.residual_ml.shadow_mode

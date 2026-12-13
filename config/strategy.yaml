@@ -67,6 +67,15 @@ meta_allocation:
   neg_clv_ev_bump: 0.015
   pos_clv_stake_boost: 1.15
 
+graph_tensor:                        # v3.0 Spectral Graph + Vector Space R^5 + CP-3 Tensor (residui log-xG)
+  enabled: false                     # LIVE solo dopo verdict v3.0 = PASS nel Real Backtest su Neon
+  shadow_mode: true                  # Calcola e logga i delta senza toccare probabilita'/stake
+  graph_weight: 0.45                 # HodgeRank + HITS sul grafo di dominanza
+  vector_weight: 0.35                # Kernel Mahalanobis su avversari tatticamente simili
+  tensor_weight: 0.20                # Interazioni di stile low-rank (attaccante x difensore x contesto)
+  max_log_shift: 0.10                # |delta| <= 0.10 -> lambda varia al massimo di circa +/-10.5%
+  min_training_matches: 60
+
 league_overrides:
   I1:
     half_life_days: 180.0

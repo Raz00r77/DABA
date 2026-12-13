@@ -86,6 +86,9 @@ def run_real_data_validation(
     per_league: dict[str, dict[str, Any]] = {}
     agg_v1: dict[str, float] = {"eval": 0, "bets": 0, "staked": 0.0, "pnl": 0.0, "ll": 0.0, "ll_ou": 0.0, "brier": 0.0, "clv_w": 0.0}
     agg_v2: dict[str, float] = {"eval": 0, "bets": 0, "staked": 0.0, "pnl": 0.0, "ll": 0.0, "ll_ou": 0.0, "brier": 0.0, "clv_w": 0.0}
+    agg_v3: dict[str, float] = {"eval": 0, "bets": 0, "staked": 0.0, "pnl": 0.0, "ll": 0.0, "ll_ou": 0.0, "brier": 0.0, "clv_w": 0.0}
+    gt = cfg.graph_tensor
+    gt_weights = (gt.graph_weight, gt.vector_weight, gt.tensor_weight)
     agg_mkt: dict[str, float] = {"eval": 0, "ll": 0.0, "brier": 0.0}
 
     for lg in league_codes:
@@ -136,10 +139,36 @@ def run_real_data_validation(
             uncertainty_penalty_z=cfg.model.uncertainty_penalty_z,
             enable_residual_ml=False,
         )
+        # v3.0 = v2.x production stack + Spectral Graph / R^5 Vector Space / CP-3 Tensor residuals
+        bt_v3 = run_walk_forward_backtest(
+            matches=lg_matches,
+            league_code=lg,
+            warmup_matches=warmup_matches,
+            retrain_every=retrain_every,
+            min_ev=min_ev,
+            kelly_fraction=cfg.portfolio.kelly_fraction,
+            max_stake_pct=cfg.portfolio.max_stake_single_pct,
+            half_life_days=half_life,
+            attack_half_life_days=att_hl,
+            defense_half_life_days=def_hl,
+            xg_blend_weight=xg_w,
+            enable_temperature_calibration=cfg.model.enable_temperature_calibration,
+            market_shrinkage_weight=cfg.model.market_shrinkage_weight,
+            uncertainty_penalty_z=cfg.model.uncertainty_penalty_z,
+            enable_residual_ml=False,
+            enable_graph_tensor=True,
+            graph_tensor_weights=gt_weights,
+            graph_tensor_max_shift=gt.max_log_shift,
+        )
 
         gate_pass = (
             bt_v2.log_loss_1x2 <= bt_v1.log_loss_1x2 + 0.002
             and bt_v2.avg_clv_pct >= bt_v1.avg_clv_pct - 0.10
+        )
+        v3_gate_pass = (
+            bt_v3.log_loss_1x2 <= bt_v2.log_loss_1x2 + 0.001
+            and bt_v3.brier_score_1x2 <= bt_v2.brier_score_1x2 + 0.0005
+            and bt_v3.avg_clv_pct >= bt_v2.avg_clv_pct - 0.10
         )
 
         entry: dict[str, Any] = {
@@ -148,7 +177,9 @@ def run_real_data_validation(
             "market_baseline": mkt_base,
             "v1_9_1": _bt_metrics(bt_v1),
             "v2_0_1": _bt_metrics(bt_v2),
+            "v3_0": _bt_metrics(bt_v3),
             "gate_pass": gate_pass,
+            "v3_gate_pass": v3_gate_pass,
         }
 
         if include_shadow:
@@ -179,7 +210,7 @@ def run_real_data_validation(
             agg_mkt["ll"] += mkt_base["log_loss_1x2"] * n_m
             agg_mkt["brier"] += mkt_base["brier_score_1x2"] * n_m
 
-        for bucket, res in ((agg_v1, bt_v1), (agg_v2, bt_v2)):
+        for bucket, res in ((agg_v1, bt_v1), (agg_v2, bt_v2), (agg_v3, bt_v3)):
             n_e = res.total_matches_evaluated
             bucket["eval"] += n_e
             bucket["bets"] += res.total_bets
@@ -207,6 +238,7 @@ def run_real_data_validation(
 
     v1_agg = _finalize_agg(agg_v1)
     v2_agg = _finalize_agg(agg_v2)
+    v3_agg = _finalize_agg(agg_v3)
     mkt_agg = {
         "evaluated": int(agg_mkt["eval"]),
         "log_loss_1x2": round(agg_mkt["ll"] / max(1.0, agg_mkt["eval"]), 4) if agg_mkt["eval"] > 0 else 0.0,
@@ -218,16 +250,24 @@ def run_real_data_validation(
         and v2_agg["log_loss_1x2"] <= v1_agg["log_loss_1x2"] + 0.002
         and v2_agg["avg_clv_pct"] >= v1_agg["avg_clv_pct"] - 0.10
     )
+    v3_overall_pass = (
+        len(per_league) > 0
+        and v3_agg["log_loss_1x2"] <= v2_agg["log_loss_1x2"] + 0.001
+        and v3_agg["brier_score_1x2"] <= v2_agg["brier_score_1x2"] + 0.0005
+        and v3_agg["avg_clv_pct"] >= v2_agg["avg_clv_pct"] - 0.10
+    )
 
     return {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "warmup_matches": warmup_matches,
         "retrain_every": retrain_every,
         "verdict": "PASS" if overall_pass else "REVIEW",
+        "v3_verdict": "PASS" if v3_overall_pass else "REVIEW",
         "aggregate": {
             "market_baseline": mkt_agg,
             "v1_9_1": v1_agg,
             "v2_0_1": v2_agg,
+            "v3_0": v3_agg,
         },
         "leagues": per_league,
     }
@@ -269,5 +309,25 @@ def format_validation_markdown(report: dict[str, Any]) -> str:
             f"{v1_a.get('log_loss_1x2', 0.0):.4f} | **{v2_a.get('log_loss_1x2', 0.0):.4f}** | "
             f"{v1_a.get('avg_clv_pct', 0.0):+.2f}% | **{v2_a.get('avg_clv_pct', 0.0):+.2f}%** | "
             f"{v1_a.get('yield_pct', 0.0):+.2f}% | **{v2_a.get('yield_pct', 0.0):+.2f}%** | - | **{report.get('verdict', 'N/A')}** |"
+        )
+
+    # v3.0 Graph-Tensor A/B (vs current v2.x production stack)
+    lines += [
+        "",
+        f"### v3.0 Graph-Tensor A/B — Verdict: **{report.get('v3_verdict', 'N/A')}**",
+        "",
+        "| Lega | v2.x LL | v3.0 LL | ΔLL | v2.x Brier | v3.0 Brier | v2.x CLV | v3.0 CLV | v2.x Yield | v3.0 Yield | Gate |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    rows = [(lg, d.get("v2_0_1"), d.get("v3_0"), d.get("v3_gate_pass")) for lg, d in (report.get("leagues") or {}).items()]
+    if agg.get("v3_0"):
+        rows.append(("TOTALE", agg.get("v2_0_1"), agg.get("v3_0"), report.get("v3_verdict") == "PASS"))
+    for lg, a, b, ok in rows:
+        if not a or not b:
+            continue
+        lines.append(
+            f"| `{lg}` | {a['log_loss_1x2']:.4f} | **{b['log_loss_1x2']:.4f}** | {b['log_loss_1x2'] - a['log_loss_1x2']:+.4f} | "
+            f"{a['brier_score_1x2']:.4f} | {b['brier_score_1x2']:.4f} | {a['avg_clv_pct']:+.2f}% | {b['avg_clv_pct']:+.2f}% | "
+            f"{a['yield_pct']:+.2f}% | {b['yield_pct']:+.2f}% | {'PASS' if ok else 'REVIEW'} |"
         )
     return "\n".join(lines)
