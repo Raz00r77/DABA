@@ -212,6 +212,9 @@ function toggleLegSelection(leg) {
   haptic("light");
   renderBuilder();
   renderTicketDock();
+  try {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch {}
 }
 
 function renderTicketDock() {
@@ -319,6 +322,9 @@ function renderBuilder() {
   });
 
   renderTicketDock();
+  try {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch {}
 }
 
 function segClass(visual) {
@@ -445,7 +451,7 @@ function buildPnlSvg(slips) {
     points.push(Number(acc.toFixed(2)));
   }
   if (points.length < 2) {
-    return `<svg viewBox="0 0 600 130"><line x1="0" y1="65" x2="600" y2="65" stroke="#243256" stroke-dasharray="4 4"/><polyline fill="none" stroke="#38bdf8" stroke-width="3" points="0,65 600,65"/></svg>`;
+    return `<svg viewBox="0 0 600 130"><line x1="0" y1="65" x2="600" y2="65" stroke="#18274a" stroke-dasharray="4 4"/><polyline fill="none" stroke="#00e5ff" stroke-width="3" points="0,65 600,65"/></svg>`;
   }
   const minV = Math.min(...points);
   const maxV = Math.max(...points);
@@ -455,8 +461,19 @@ function buildPnlSvg(slips) {
     const y = 118 - ((v - minV) / span) * 106;
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   });
-  const stroke = points[points.length - 1] >= 0 ? "#22c55e" : "#ef4444";
-  return `<svg viewBox="0 0 600 130"><line x1="0" y1="65" x2="600" y2="65" stroke="#243256" stroke-dasharray="4 4"/><polyline fill="none" stroke="${stroke}" stroke-width="3" points="${coords.join(" ")}"/></svg>`;
+  const stroke = points[points.length - 1] >= 0 ? "#00e676" : "#ff3b5c";
+  const areaPts = `0,130 ${coords.join(" ")} 600,130`;
+  return (
+    `<svg viewBox="0 0 600 130">` +
+    `<defs><linearGradient id="pnlGrad" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0%" stop-color="${stroke}" stop-opacity="0.28"/>` +
+    `<stop offset="100%" stop-color="${stroke}" stop-opacity="0.0"/>` +
+    `</linearGradient></defs>` +
+    `<line x1="0" y1="65" x2="600" y2="65" stroke="#18274a" stroke-dasharray="4 4"/>` +
+    `<polygon fill="url(#pnlGrad)" points="${areaPts}"/>` +
+    `<polyline fill="none" stroke="${stroke}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${coords.join(" ")}"/>` +
+    `</svg>`
+  );
 }
 
 function renderKpi() {
@@ -687,6 +704,9 @@ function switchTab(tab) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
   renderTicketDock();
+  try {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch {}
 }
 
 function bindEvents() {
@@ -773,6 +793,8 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       tg.ready();
       tg.expand();
+      tg.setHeaderColor?.("#05070e");
+      tg.setBackgroundColor?.("#05070e");
     } catch {}
   }
   bindEvents();

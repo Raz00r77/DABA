@@ -3,19 +3,29 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070e" />
   <title>DABA — Bet Tracker &amp; Slip Builder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./styles.css" />
-  <script defer src="./app.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=2" />
+  <script defer src="./app.js?v=2"></script>
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="brand-logo">⚽</span>
+        <span class="brand-badge" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L20.5 6.8V17.2L12 22L3.5 17.2V6.8L12 2Z" stroke="#00e5ff" stroke-width="1.8" fill="rgba(26,117,255,0.22)"/>
+            <path d="M7.5 14.5L10.8 10.5L13.5 12.8L16.8 8.5" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="16.8" cy="8.5" r="1.6" fill="#00e5ff"/>
+          </svg>
+        </span>
         <div>
-          <div class="brand-title">DABA Quant</div>
-          <div class="brand-sub" id="userStatus">Caricamento...</div>
+          <div class="brand-title">DABA <span>QUANT</span></div>
+          <div class="user-pill" id="userStatus">Caricamento...</div>
         </div>
       </div>
       <button class="icon-btn" id="btnRefresh" type="button" title="Aggiorna dati">🔄</button>
