@@ -11,7 +11,7 @@
 const DISCLAIMER =
   "\n\n⚠️ <i>Analisi statistiche (+18). Nessuna garanzia di vincita. Gioca responsabilmente.</i>";
 
-const DEFAULT_MINI_APP_URL = "https://raz00r77.github.io/DABA/app/";
+const DEFAULT_MINI_APP_URL = "https://kronos-runner.pages.dev/";
 const DEFAULT_BOT_USERNAME = "deepanalysisbetting_bot";
 
 function getMiniAppButton(isPrivate, env, label = "⚡ Apri Terminale RUNNER-01") {
@@ -1927,13 +1927,14 @@ async function tgApi(token, method, body) {
 
 // ── Telegram Mini App REST API & HMAC initData Auth (v2.4) ───────────────────
 const ALLOWED_MINI_APP_ORIGINS = new Set([
+  "https://kronos-runner.pages.dev",
   "https://raz00r77.github.io",
   "http://localhost:8000",
   "http://127.0.0.1:8000",
 ]);
 
 function corsHeaders(origin) {
-  const allowOrigin = ALLOWED_MINI_APP_ORIGINS.has(origin) ? origin : "https://raz00r77.github.io";
+  const allowOrigin = ALLOWED_MINI_APP_ORIGINS.has(origin) ? origin : "https://kronos-runner.pages.dev";
   return {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
@@ -2037,6 +2038,19 @@ async function handleMiniAppApi(request, url, env) {
   }
 
   const path = url.pathname;
+  if (request.method === "GET" && (path === "/api/public/pool" || path === "/api/public/stats")) {
+    try {
+      const targetUrl =
+        path === "/api/public/pool"
+          ? (env.WEEKLY_POOL_URL || "https://raz00r77.github.io/DABA/data/weekly_pool.json")
+          : (env.STATS_JSON_URL || "https://raz00r77.github.io/DABA/data/stats.json");
+      const data = await fetchJson(targetUrl);
+      return jsonResponse(data, 200, origin);
+    } catch {
+      return jsonResponse({ ok: false, error: "Dati temporaneamente non disponibili." }, 502, origin);
+    }
+  }
+
   let bodyCache = null;
   const readJsonBody = async () => {
     if (bodyCache === null) {

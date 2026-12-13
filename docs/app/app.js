@@ -1,6 +1,7 @@
 const API_BASE = "https://daba-telegram-bot.filippo-fy.workers.dev";
-const POOL_URL = "../data/weekly_pool.json";
-const STATS_URL = "../data/stats.json";
+const IS_LOCAL_OR_GH = /^(localhost|127\.0\.0\.1|.*\.github\.io)$/i.test(window.location.hostname || "");
+const POOL_URL = IS_LOCAL_OR_GH ? "../data/weekly_pool.json" : `${API_BASE}/api/public/pool`;
+const STATS_URL = IS_LOCAL_OR_GH ? "../data/stats.json" : `${API_BASE}/api/public/stats`;
 
 const LEAGUE_LABELS = {
   I1: "Serie A",
