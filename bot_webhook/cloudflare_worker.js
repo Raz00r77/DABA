@@ -505,6 +505,123 @@ function formatMySlipsView(kpi, pageData, tab = "open") {
   return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
 }
 
+function formatMySlipsCarouselView(kpi, slip, legs, pageData, tab = "open") {
+  const isClosed = tab === "closed";
+  const pnlSign = kpi.netPnl >= 0 ? "+" : "";
+  const roiSign = kpi.roiPct >= 0 ? "+" : "";
+  const kpiHeader =
+    `📊 <b>Aperte:</b> ${kpi.openCount} (<b>${kpi.openExposure.toFixed(2)}€</b>) · ` +
+    `<b>Chiuse:</b> ${kpi.wonCount}✅/${kpi.lostCount}❌ (WR <b>${kpi.winRate.toFixed(0)}%</b>)\n` +
+    `💰 <b>Netto:</b> ${pnlSign}${kpi.netPnl.toFixed(2)}€ · <b>ROI:</b> ${roiSign}${kpi.roiPct.toFixed(1)}% · <b>Puntato:</b> ${kpi.totalStaked.toFixed(2)}€`;
+
+  if (!slip) {
+    const emptyMsg = isClosed
+      ? "<i>Nessuna schedina chiusa finora. Appena gli eventi terminano, ti avviserò qui nel gruppo!</i>"
+      : "<i>Nessuna schedina aperta al momento.\nGenera una giocata con <code>/schedina</code> e premi <b>📌 Salva / Segui questa schedina</b>!</i>";
+    const title = isClosed ? "🏁 <b>LE MIE SCHEDINE — CHIUSE</b>" : "📋 <b>LE MIE SCHEDINE — APERTE</b>";
+    return {
+      text: `${title}\n${kpiHeader}\n━━━━━━━━━━━━━━━━━━━━\n${emptyMsg}`,
+      replyMarkup: {
+        inline_keyboard: [
+          [
+            { text: tab === "open" ? `✓ 🟢 Aperte (${kpi.openCount})` : `🟢 Aperte (${kpi.openCount})`, callback_data: "ms:open:0" },
+            { text: tab === "closed" ? `✓ 🏁 Chiuse (${kpi.settledCount})` : `🏁 Chiuse (${kpi.settledCount})`, callback_data: "ms:closed:0" },
+            { text: "📊 Bilancio", callback_data: "ms:kpi" },
+          ],
+        ],
+      },
+    };
+  }
+
+  const st = String(slip.status || "OPEN").toUpperCase();
+  const stLabel = st === "WON" ? "✅ VINTA" : st === "LOST" ? "❌ PERSA" : st === "VOID" ? "⚪ RIMBORSATA" : "🟢 APERTA";
+  const prof = escapeHtml(String(slip.profile_name || slip.mode || "mix").toUpperCase());
+  const stake = Number(slip.stake_eur || 0);
+  const odds = Number(slip.effective_odds || slip.total_odds || 1);
+  const pot = Number(slip.potential_payout || 0);
+  const pnl = Number(slip.pnl_eur || 0);
+
+  const nowMs = Date.now();
+  const states = (legs || []).map((lg) => getLegVisualState(lg, nowMs));
+  const wonCnt = (legs || []).filter((lg) => String(lg.status || "").toUpperCase() === "WON").length;
+  const liveCnt = states.filter((s) => s.live).length;
+  const awaitCnt = states.filter((s) => s.awaiting).length;
+  const progressTag =
+    ` · 📊 <b>${wonCnt}/${(legs || []).length}</b>` +
+    (liveCnt > 0 ? ` · 🔴 <b>${liveCnt} LIVE</b>` : "") +
+    (awaitCnt > 0 ? ` · 🕒 <b>${awaitCnt} in attesa</b>` : "");
+
+  const summaryLine = st === "OPEN"
+    ? `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 🏆 Pot. <b>${pot.toFixed(2)}€</b>${progressTag}`
+    : `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 💰 Netto: <b>${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}€</b>${progressTag}`;
+
+  const lines = [
+    kpiHeader,
+    "━━━━━━━━━━━━━━━━━━━━",
+    `🎟 <b>#${slip.id}</b> · ${stLabel} · <b>${prof}</b> · <i>(${pageData.page + 1}/${pageData.total})</i>`,
+    summaryLine,
+    "━━━━━━━━━━━━━━━━━━━━",
+  ];
+
+  (legs || []).forEach((lg, idx) => {
+    const vs = states[idx];
+    const scoreStr = lg.result_score
+      ? ` (<b>${escapeHtml(String(lg.result_score))}</b>)`
+      : vs.live
+      ? " <i>(LIVE)</i>"
+      : vs.awaiting
+      ? " <i>(finita)</i>"
+      : "";
+    const dtStr = formatDateIt(lg.match_date, lg.kickoff_time);
+    const dtTag = dtStr ? ` · <i>${escapeHtml(dtStr)}</i>` : "";
+    const sel = escapeHtml(shortSelection(lg.market, lg.selection));
+    lines.push(
+      `${idx + 1}. <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${scoreStr}${dtTag} · <code>${sel}</code> @ <b>${Number(lg.odds).toFixed(2)}</b> ${vs.bar}`
+    );
+  });
+
+  const rows = [];
+  if (pageData.total > 1) {
+    const prevIdx = (pageData.page - 1 + pageData.total) % pageData.total;
+    const nextIdx = (pageData.page + 1) % pageData.total;
+    rows.push([
+      { text: "⬅️ Prec", callback_data: `ms:${tab}:${prevIdx}` },
+      { text: `${pageData.page + 1} / ${pageData.total} · #${slip.id}`, callback_data: `ms:${tab}:${pageData.page}` },
+      { text: "Succ ➡️", callback_data: `ms:${tab}:${nextIdx}` },
+    ]);
+  }
+  const canDelete = st === "OPEN" && (legs || []).every((lg) => String(lg.status || "PENDING").toUpperCase() === "PENDING");
+  const actRow = [{ text: "🔄 Aggiorna", callback_data: `ms:${tab}:${pageData.page}` }];
+  if (canDelete) {
+    actRow.push({ text: "🗑 Elimina", callback_data: `ms:del:${slip.id}:${tab}:${pageData.page}` });
+  }
+  rows.push(actRow);
+  rows.push([
+    { text: tab === "open" ? `✓ 🟢 Aperte (${kpi.openCount})` : `🟢 Aperte (${kpi.openCount})`, callback_data: "ms:open:0" },
+    { text: tab === "closed" ? `✓ 🏁 Chiuse (${kpi.settledCount})` : `🏁 Chiuse (${kpi.settledCount})`, callback_data: "ms:closed:0" },
+    { text: "📊 Bilancio", callback_data: "ms:kpi" },
+  ]);
+  return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
+}
+
+async function loadMySlipsCarousel(env, userId, tab = "open", index = 0) {
+  const [kpi, pageData] = await Promise.all([
+    getUserSlipsKpi(env, userId),
+    listUserSlipsPage(env, userId, tab, index, 1),
+  ]);
+  const slip = pageData.items[0] || null;
+  let legs = [];
+  if (slip) {
+    const lRes = await neonQuery(
+      env,
+      `SELECT * FROM user_slip_legs WHERE slip_id = $1 ORDER BY id ASC`,
+      [Number(slip.id)]
+    );
+    legs = lRes?.rows || [];
+  }
+  return formatMySlipsCarouselView(kpi, slip, legs, pageData, tab);
+}
+
 function shortSelection(market, selection) {
   const m = String(market || "").toUpperCase();
   const s = String(selection || "").toUpperCase();
@@ -520,17 +637,23 @@ function shortSelection(market, selection) {
 
 function getLegVisualState(lg, nowMs = Date.now()) {
   const st = String(lg.status || "PENDING").toUpperCase();
-  if (st === "WON") return { icon: "✅", bar: "🟩", live: false };
-  if (st === "LOST") return { icon: "❌", bar: "🟥", live: false };
-  if (st === "VOID") return { icon: "⚪", bar: "⬜", live: false };
+  if (st === "WON") return { icon: "✅", bar: "🟩", live: false, awaiting: false };
+  if (st === "LOST") return { icon: "❌", bar: "🟥", live: false, awaiting: false };
+  if (st === "VOID") return { icon: "⚪", bar: "⬜", live: false, awaiting: false };
   const ko = String(lg.kickoff_time || "").trim();
   if (ko) {
-    const koMs = Date.parse(ko);
-    if (!Number.isNaN(koMs) && nowMs >= koMs && nowMs <= koMs + 135 * 60 * 1000) {
-      return { icon: "🔴", bar: "🟧", live: true };
+    const koIso = /[zZ]|[+-]\d\d:?\d\d$/.test(ko) ? ko : `${ko}Z`;
+    const koMs = Date.parse(koIso);
+    if (!Number.isNaN(koMs)) {
+      if (nowMs >= koMs && nowMs <= koMs + 135 * 60 * 1000) {
+        return { icon: "🔴", bar: "🟧", live: true, awaiting: false };
+      }
+      if (nowMs > koMs + 135 * 60 * 1000) {
+        return { icon: "🕒", bar: "🟨", live: false, awaiting: true };
+      }
     }
   }
-  return { icon: "⏳", bar: "⬜", live: false };
+  return { icon: "⏳", bar: "⬜", live: false, awaiting: false };
 }
 
 function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
@@ -546,7 +669,11 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
   const states = legs.map((lg) => getLegVisualState(lg, nowMs));
   const wonCnt = legs.filter((lg) => String(lg.status || "").toUpperCase() === "WON").length;
   const liveCnt = states.filter((s) => s.live).length;
-  const progressTag = ` · 📊 <b>${wonCnt}/${legs.length}</b>` + (liveCnt > 0 ? ` · 🔴 <b>${liveCnt} LIVE</b>` : "");
+  const awaitCnt = states.filter((s) => s.awaiting).length;
+  const progressTag =
+    ` · 📊 <b>${wonCnt}/${legs.length}</b>` +
+    (liveCnt > 0 ? ` · 🔴 <b>${liveCnt} LIVE</b>` : "") +
+    (awaitCnt > 0 ? ` · 🕒 <b>${awaitCnt} in attesa</b>` : "");
 
   const summaryLine = st === "OPEN"
     ? `💵 <b>${stake.toFixed(2)}€</b> @ <b>${odds.toFixed(2)}</b> → 🏆 Pot. <b>${pot.toFixed(2)}€</b>${progressTag}`
@@ -560,7 +687,13 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
 
   legs.forEach((lg, idx) => {
     const vs = states[idx];
-    const scoreStr = lg.result_score ? ` (<b>${escapeHtml(String(lg.result_score))}</b>)` : vs.live ? " <i>(LIVE)</i>" : "";
+    const scoreStr = lg.result_score
+      ? ` (<b>${escapeHtml(String(lg.result_score))}</b>)`
+      : vs.live
+      ? " <i>(LIVE)</i>"
+      : vs.awaiting
+      ? " <i>(finita)</i>"
+      : "";
     const dtStr = formatDateIt(lg.match_date, lg.kickoff_time);
     const dtTag = dtStr ? ` · <i>${escapeHtml(dtStr)}</i>` : "";
     const sel = escapeHtml(shortSelection(lg.market, lg.selection));
@@ -647,7 +780,9 @@ function formatDateIt(isoDate, kickoffTime = "") {
   if (isNaN(day) || mIdx < 0 || mIdx > 11) return raw;
   let dateLabel = `${day} ${MONTHS_IT[mIdx]}`;
   if (kickoffTime && String(kickoffTime).includes("T")) {
-    const ms = Date.parse(String(kickoffTime));
+    const koRaw = String(kickoffTime).trim();
+    const koIso = /[zZ]|[+-]\d\d:?\d\d$/.test(koRaw) ? koRaw : `${koRaw}Z`;
+    const ms = Date.parse(koIso);
     if (!isNaN(ms)) {
       const timeStr = new Intl.DateTimeFormat("it-IT", {
         timeZone: "Europe/Rome",
@@ -663,7 +798,7 @@ function formatDateIt(isoDate, kickoffTime = "") {
 
 function isFutureMatch(item, todayRome) {
   const d = String(item?.match_date || "").slice(0, 10);
-  const maxDateRome = getRomeFutureDateStr(10);
+  const maxDateRome = getRomeFutureDateStr(7);
   if (d && d > maxDateRome) {
     return false;
   }
@@ -1713,8 +1848,8 @@ export default {
             const leagueFilter = arg4 || "ALL";
             const customLegs = parseInt(arg5 || "0", 10) || 0;
             const resolved = resolveStrictProfileSlip(pool, profKey, leagueFilter, customLegs);
-            if (resolved?.legs?.length) {
-              legs = resolved.legs;
+            if (resolved?.slip?.legs?.length) {
+              legs = resolved.slip.legs;
               saveMode = "profilo";
               saveProfile = profKey;
               const saved = await saveUserSlip(env, {
@@ -1768,12 +1903,8 @@ export default {
         const [, action, p1, p2, p3] = data.split(":");
         try {
           if (action === "open" || action === "closed") {
-            const page = parseInt(p1 || "0", 10) || 0;
-            const [kpi, pageData] = await Promise.all([
-              getUserSlipsKpi(env, cqUserId),
-              listUserSlipsPage(env, cqUserId, action, page, 5),
-            ]);
-            const view = formatMySlipsView(kpi, pageData, action);
+            const idx = parseInt(p1 || "0", 10) || 0;
+            const view = await loadMySlipsCarousel(env, cqUserId, action, idx);
             await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
             await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
               chat_id: chatId,
@@ -1826,11 +1957,7 @@ export default {
               show_alert: !res.ok,
             });
             if (res.ok) {
-              const [kpi, pageData] = await Promise.all([
-                getUserSlipsKpi(env, cqUserId),
-                listUserSlipsPage(env, cqUserId, backTab, backPage, 5),
-              ]);
-              const view = formatMySlipsView(kpi, pageData, backTab);
+              const view = await loadMySlipsCarousel(env, cqUserId, backTab, backPage);
               await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
                 chat_id: chatId,
                 message_id: msgId,
@@ -1979,11 +2106,7 @@ export default {
         };
       } else if (cmd === "/mieschedine" || cmd === "/tracker") {
         const initTab = (args[0] || "").toLowerCase().startsWith("chius") ? "closed" : "open";
-        const [kpi, pageData] = await Promise.all([
-          getUserSlipsKpi(env, userId),
-          listUserSlipsPage(env, userId, initTab, 0, 5),
-        ]);
-        const view = formatMySlipsView(kpi, pageData, initTab);
+        const view = await loadMySlipsCarousel(env, userId, initTab, 0);
         reply = view.text;
         replyMarkup = view.replyMarkup;
       } else if (cmd === "/bilancio") {

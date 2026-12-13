@@ -2,7 +2,7 @@ name: Post-Match Settlement & Dashboard Deploy
 
 on:
   schedule:
-    - cron: "0 23 * * *" # Ogni notte alle 23:00 UTC
+    - cron: "0 17,20,23 * * *" # Alle 18:00, 21:00 e 00:00 ora italiana (UTC+1)
   workflow_dispatch:
 
 concurrency:
@@ -28,6 +28,7 @@ jobs:
       - name: Update match results, settle picks & build dashboard
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
