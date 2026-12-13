@@ -2509,14 +2509,45 @@ export default {
       return new Response("OK", { status: 200 });
     }
 
-    // 2. Handle text commands
+    // 2. Handle new group members welcome & text commands
     const message = update.message;
-    if (!message || !message.text) {
+    if (!message) {
       return new Response("OK", { status: 200 });
     }
 
     // Security #2: Enforce ALLOWED_CHAT_IDS whitelist on group/supergroup/channel chats
     if (!isChatAllowed(message.chat, env)) {
+      return new Response("OK", { status: 200 });
+    }
+
+    if (Array.isArray(message.new_chat_members) && message.new_chat_members.length > 0) {
+      const humans = message.new_chat_members.filter((m) => !m.is_bot);
+      if (humans.length > 0) {
+        const mentions = humans
+          .map((m) =>
+            m.username
+              ? `@${escapeHtml(m.username)}`
+              : `<a href="tg://user?id=${m.id}">${escapeHtml(m.first_name || "Operatore")}</a>`
+          )
+          .join(", ");
+        const welcomeText =
+          `⚡ <b>KRONOS // BETTING SYNDICATE — Terminale RUNNER-01</b>\n\n` +
+          `Benvenuto ${mentions} nel nodo di analisi quantitativa!\n\n` +
+          `🔐 <b>Attivazione (una tantum):</b>\n` +
+          `Invia <code>/unlock &lt;password&gt;</code> per sbloccare i comandi e la Mini App.\n\n` +
+          `🎟 <b>Comandi rapidi:</b> <code>/app</code> · <code>/schedina</code> · <code>/mieschedine</code> · <code>/radar</code> · <code>/help</code>` +
+          DISCLAIMER;
+        await tgApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+          chat_id: message.chat.id,
+          text: welcomeText,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: [[getMiniAppButton(false, env)]] },
+        });
+      }
+      return new Response("OK", { status: 200 });
+    }
+
+    if (!message.text) {
       return new Response("OK", { status: 200 });
     }
 
