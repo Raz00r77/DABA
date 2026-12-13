@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>DABA — Bet Tracker &amp; Slip Builder</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-logo">⚽</span>
+        <div>
+          <div class="brand-title">DABA Quant</div>
+          <div class="brand-sub" id="userStatus">Caricamento...</div>
+        </div>
+      </div>
+      <button class="icon-btn" id="btnRefresh" type="button" title="Aggiorna dati">🔄</button>
+    </header>
+
+    <div class="preview-banner hidden" id="previewBanner">
+      👀 <strong>Modalità Anteprima:</strong> apri la Mini App da Telegram (<code>/app</code>) per salvare e gestire le tue schedine su Neon.
+    </div>
+
+    <main class="main-content">
+      <!-- TAB 1: COSTRUTTORE SCHEDINA -->
+      <section class="tab-view active" id="view-builder">
+        <div class="mode-switch" role="tablist">
+          <button class="seg-btn active" data-bmode="mix" type="button">🔀 Modalità Mix</button>
+          <button class="seg-btn" data-bmode="profilo" type="button">🎯 Profili Rigidi</button>
+        </div>
+
+        <div id="mixPresetsBar" class="chip-row">
+          <button class="chip-btn" data-preset="safe" type="button">🛡 Safe (2)</button>
+          <button class="chip-btn active" data-preset="smart" type="button">⚡ Smart (4)</button>
+          <button class="chip-btn" data-preset="bomba" type="button">💣 Bomba (6)</button>
+          <button class="chip-btn" data-preset="superbomba" type="button">🔥 Super (9)</button>
+          <button class="chip-btn" data-preset="jackpot" type="button">💎 Jackpot (12)</button>
+        </div>
+
+        <div id="strictProfilesBar" class="chip-row hidden">
+          <button class="chip-btn active" data-profile="conservativo" type="button">🛡 Conservativo</button>
+          <button class="chip-btn" data-profile="equilibrato" type="button">⚖️ Equilibrato</button>
+          <button class="chip-btn" data-profile="aggressivo" type="button">🔥 Aggressivo</button>
+          <button class="chip-btn" data-profile="bomba" type="button">💣 Bomba</button>
+        </div>
+
+        <div id="profileCutsBanner" class="cuts-banner hidden"></div>
+
+        <div class="filter-bar">
+          <div class="chip-row compact" id="leagueFilterBar">
+            <button class="chip-btn sm active" data-lg="ALL" type="button">🌍 Tutti</button>
+            <button class="chip-btn sm" data-lg="IT" type="button">🇮🇹 Italia</button>
+            <button class="chip-btn sm" data-lg="EU" type="button">🇪🇺 Esteri</button>
+            <button class="chip-btn sm" data-lg="CUPS" type="button">🏆 Coppe</button>
+          </div>
+          <input
+            type="search"
+            id="searchInput"
+            class="search-input"
+            placeholder="🔎 Cerca squadra o campionato..."
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="section-meta">
+          <span id="builderCountLabel">0 eventi disponibili</span>
+          <span id="poolUpdatedLabel"></span>
+        </div>
+
+        <div id="builderList" class="cards-stack"></div>
+      </section>
+
+      <!-- TAB 2: LE MIE SCHEDINE -->
+      <section class="tab-view" id="view-slips">
+        <div class="mode-switch">
+          <button class="seg-btn active" data-sttab="open" id="btnSlipTabOpen" type="button">🟢 Aperte (0)</button>
+          <button class="seg-btn" data-sttab="closed" id="btnSlipTabClosed" type="button">🏁 Chiuse (0)</button>
+        </div>
+        <div id="slipsList" class="cards-stack"></div>
+      </section>
+
+      <!-- TAB 3: BILANCIO & KPI -->
+      <section class="tab-view" id="view-kpi">
+        <div id="kpiGrid" class="kpi-grid"></div>
+        <div class="card">
+          <div class="card-title">📈 Curva PnL Personale (€)</div>
+          <div id="pnlChartWrap" class="chart-wrap"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">🎯 Rendimento per Profilo</div>
+          <div id="profileBreakdown"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: RADAR & STATS MODELLO -->
+      <section class="tab-view" id="view-radar">
+        <div class="card">
+          <div class="card-title">🤖 Benchmark Modello Globale</div>
+          <div id="globalStatsBox" class="mini-kpi-row"></div>
+        </div>
+        <div id="radarContent" class="cards-stack"></div>
+      </section>
+    </main>
+
+    <!-- STICKY TICKET DOCK (visible in Builder when >= 1 leg selected) -->
+    <div class="ticket-dock hidden" id="ticketDock">
+      <div class="dock-top">
+        <div>
+          <span class="dock-count" id="dockLegsCount">0 eventi</span>
+          <span class="dock-ev" id="dockEvBadge">EV +0.0%</span>
+        </div>
+        <div class="dock-odds">
+          Quota: <strong id="dockTotalOdds">1.00</strong>
+        </div>
+      </div>
+      <div class="dock-stake-row">
+        <div class="stake-chips">
+          <button class="stake-chip" data-stake="1" type="button">1€</button>
+          <button class="stake-chip" data-stake="2" type="button">2€</button>
+          <button class="stake-chip" data-stake="5" type="button">5€</button>
+          <button class="stake-chip" data-stake="10" type="button">10€</button>
+        </div>
+        <div class="stake-custom">
+          <input type="number" id="stakeInput" min="0.5" max="50000" step="0.5" value="5" />
+          <span class="eur-lbl">€</span>
+          <button class="save-budget-btn" id="btnSaveBudget" type="button" title="Salva come puntata predefinita">💾</button>
+        </div>
+      </div>
+      <div class="dock-actions">
+        <button class="btn-ghost" id="btnClearTicket" type="button">🧹 Svuota</button>
+        <div class="pot-win">Vincita: <strong id="dockPayout">0.00 €</strong></div>
+        <button class="btn-primary" id="btnSaveSlip" type="button">📌 Salva</button>
+      </div>
+    </div>
+
+    <!-- BOTTOM TAB NAVIGATION -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="builder" type="button">
+        <span class="nav-ic">🎟</span>
+        <span class="nav-lbl">Costruttore</span>
+      </button>
+      <button class="nav-btn" data-tab="slips" type="button">
+        <span class="nav-ic">📋</span>
+        <span class="nav-lbl">Schedine <span class="badge-pill hidden" id="navOpenBadge">0</span></span>
+      </button>
+      <button class="nav-btn" data-tab="kpi" type="button">
+        <span class="nav-ic">📊</span>
+        <span class="nav-lbl">Bilancio</span>
+      </button>
+      <button class="nav-btn" data-tab="radar" type="button">
+        <span class="nav-ic">📡</span>
+        <span class="nav-lbl">Radar</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+</body>
+</html>

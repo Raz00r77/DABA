@@ -11,6 +11,17 @@
 const DISCLAIMER =
   "\n\n⚠️ <i>Analisi statistiche (+18). Nessuna garanzia di vincita. Gioca responsabilmente.</i>";
 
+const DEFAULT_MINI_APP_URL = "https://raz00r77.github.io/DABA/app/";
+const DEFAULT_BOT_USERNAME = "deepanalysisbetting_bot";
+
+function getMiniAppButton(isPrivate, env, label = "📱 Apri Mini App") {
+  const appUrl = env.MINI_APP_URL || DEFAULT_MINI_APP_URL;
+  const botUser = env.BOT_USERNAME || DEFAULT_BOT_USERNAME;
+  return isPrivate
+    ? { text: label, web_app: { url: appUrl } }
+    : { text: label, url: `https://t.me/${botUser}?start=app` };
+}
+
 function escapeHtml(val) {
   return String(val ?? "")
     .replace(/&/g, "&amp;")
@@ -505,7 +516,7 @@ function formatMySlipsView(kpi, pageData, tab = "open") {
   return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
 }
 
-function formatMySlipsCarouselView(kpi, slip, legs, pageData, tab = "open") {
+function formatMySlipsCarouselView(kpi, slip, legs, pageData, tab = "open", miniBtn = null) {
   const isClosed = tab === "closed";
   const pnlSign = kpi.netPnl >= 0 ? "+" : "";
   const roiSign = kpi.roiPct >= 0 ? "+" : "";
@@ -519,17 +530,17 @@ function formatMySlipsCarouselView(kpi, slip, legs, pageData, tab = "open") {
       ? "<i>Nessuna schedina chiusa finora. Appena gli eventi terminano, ti avviserò qui nel gruppo!</i>"
       : "<i>Nessuna schedina aperta al momento.\nGenera una giocata con <code>/schedina</code> e premi <b>📌 Salva / Segui questa schedina</b>!</i>";
     const title = isClosed ? "🏁 <b>LE MIE SCHEDINE — CHIUSE</b>" : "📋 <b>LE MIE SCHEDINE — APERTE</b>";
+    const emptyRows = [
+      [
+        { text: tab === "open" ? `✓ 🟢 Aperte (${kpi.openCount})` : `🟢 Aperte (${kpi.openCount})`, callback_data: "ms:open:0" },
+        { text: tab === "closed" ? `✓ 🏁 Chiuse (${kpi.settledCount})` : `🏁 Chiuse (${kpi.settledCount})`, callback_data: "ms:closed:0" },
+        { text: "📊 Bilancio", callback_data: "ms:kpi" },
+      ],
+    ];
+    if (miniBtn) emptyRows.push([miniBtn]);
     return {
       text: `${title}\n${kpiHeader}\n━━━━━━━━━━━━━━━━━━━━\n${emptyMsg}`,
-      replyMarkup: {
-        inline_keyboard: [
-          [
-            { text: tab === "open" ? `✓ 🟢 Aperte (${kpi.openCount})` : `🟢 Aperte (${kpi.openCount})`, callback_data: "ms:open:0" },
-            { text: tab === "closed" ? `✓ 🏁 Chiuse (${kpi.settledCount})` : `🏁 Chiuse (${kpi.settledCount})`, callback_data: "ms:closed:0" },
-            { text: "📊 Bilancio", callback_data: "ms:kpi" },
-          ],
-        ],
-      },
+      replyMarkup: { inline_keyboard: emptyRows },
     };
   }
 
@@ -601,10 +612,11 @@ function formatMySlipsCarouselView(kpi, slip, legs, pageData, tab = "open") {
     { text: tab === "closed" ? `✓ 🏁 Chiuse (${kpi.settledCount})` : `🏁 Chiuse (${kpi.settledCount})`, callback_data: "ms:closed:0" },
     { text: "📊 Bilancio", callback_data: "ms:kpi" },
   ]);
+  if (miniBtn) rows.push([miniBtn]);
   return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
 }
 
-async function loadMySlipsCarousel(env, userId, tab = "open", index = 0) {
+async function loadMySlipsCarousel(env, userId, tab = "open", index = 0, miniBtn = null) {
   const [kpi, pageData] = await Promise.all([
     getUserSlipsKpi(env, userId),
     listUserSlipsPage(env, userId, tab, index, 1),
@@ -619,7 +631,7 @@ async function loadMySlipsCarousel(env, userId, tab = "open", index = 0) {
     );
     legs = lRes?.rows || [];
   }
-  return formatMySlipsCarouselView(kpi, slip, legs, pageData, tab);
+  return formatMySlipsCarouselView(kpi, slip, legs, pageData, tab, miniBtn);
 }
 
 function shortSelection(market, selection) {
@@ -713,7 +725,7 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
   return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
 }
 
-function formatBalanceView(kpi) {
+function formatBalanceView(kpi, miniBtn = null) {
   const lines = [
     "💼 <b>BILANCIO &amp; RENDIMENTO PERSONALE</b>",
     "",
@@ -739,6 +751,7 @@ function formatBalanceView(kpi) {
       { text: "✓ 📊 Bilancio", callback_data: "ms:kpi" },
     ],
   ];
+  if (miniBtn) rows.push([miniBtn]);
   return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
 }
 
@@ -1557,6 +1570,7 @@ function formatHelp(savedStake) {
     "• 🔥 <b>Aggressivo</b>: <code>/schedina aggressivo</code> (quota 2.00–3.50 · EV ≥ +2.5% · 1–4 leg)\n" +
     "• 💣 <b>Bomba</b>: <code>/schedina bomba</code> (quota 3.00–5.00 · EV ≥ +3.5% · solo leghe calibrate)\n\n" +
     "📌 <b>3. BET TRACKER &amp; ALTRI COMANDI UTILI</b>\n" +
+    "• <code>/app</code> — <b>Mini App Interattiva</b>: costruttore schedine visuale, tracker live, bilancio KPI e Radar.\n" +
     "• <code>/mieschedine</code> — <b>Bet Tracker personale</b>: schedine aperte, chiuse, KPI (Win Rate, Netto €, ROI%) e dettaglio evento per evento. Premi <b>📌 Salva</b> sotto ogni schedina per ricevere la notifica automatica nel gruppo all'esito!\n" +
     "• <code>/bilancio</code> — Riepilogo rendimento personale suddiviso per profilo.\n" +
     "• <code>/match Milan conservativo</code> — <b>Miglior giocata per singola partita</b> secondo i cut del profilo (o <code>/match Milan</code> per reparti, tiratori e arbitro).\n" +
@@ -1770,8 +1784,261 @@ async function tgApi(token, method, body) {
   });
 }
 
+// ── Telegram Mini App REST API & HMAC initData Auth (v2.4) ───────────────────
+const ALLOWED_MINI_APP_ORIGINS = new Set([
+  "https://raz00r77.github.io",
+  "http://localhost:8000",
+  "http://127.0.0.1:8000",
+]);
+
+function corsHeaders(origin) {
+  const allowOrigin = ALLOWED_MINI_APP_ORIGINS.has(origin) ? origin : "https://raz00r77.github.io";
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Telegram-Init-Data",
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin",
+  };
+}
+
+function jsonResponse(payload, status = 200, origin = "") {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...corsHeaders(origin),
+    },
+  });
+}
+
+async function verifyTelegramInitData(initDataRaw, botToken, maxAgeSeconds = 86400) {
+  if (!initDataRaw || !botToken) return null;
+  try {
+    const params = new URLSearchParams(String(initDataRaw));
+    const hash = String(params.get("hash") || "").trim().toLowerCase();
+    if (!hash || !/^[0-9a-f]{64}$/.test(hash)) return null;
+
+    const authDate = parseInt(params.get("auth_date") || "0", 10);
+    if (!authDate || Math.abs(Math.floor(Date.now() / 1000) - authDate) > maxAgeSeconds) {
+      return null;
+    }
+
+    const pairs = [];
+    for (const [k, v] of params.entries()) {
+      if (k !== "hash") pairs.push([k, v]);
+    }
+    pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    const dataCheckString = pairs.map(([k, v]) => `${k}=${v}`).join("\n");
+
+    const enc = new TextEncoder();
+    const webAppKey = await crypto.subtle.importKey(
+      "raw",
+      enc.encode("WebAppData"),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const secretBytes = await crypto.subtle.sign("HMAC", webAppKey, enc.encode(botToken));
+    const secretKey = await crypto.subtle.importKey(
+      "raw",
+      secretBytes,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const sigBytes = await crypto.subtle.sign("HMAC", secretKey, enc.encode(dataCheckString));
+    const computedHex = Array.from(new Uint8Array(sigBytes))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+
+    if (computedHex.length !== hash.length) return null;
+    let diff = 0;
+    for (let i = 0; i < computedHex.length; i++) {
+      diff |= computedHex.charCodeAt(i) ^ hash.charCodeAt(i);
+    }
+    if (diff !== 0) return null;
+
+    const user = JSON.parse(params.get("user") || "null");
+    if (!user || !user.id) return null;
+    const displayName = user.username
+      ? `@${user.username}`
+      : [user.first_name, user.last_name].filter(Boolean).join(" ") || "Utente";
+
+    return { user, displayName, authDate };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveNotifyChatId(env, userId) {
+  if (env.DATABASE_URL && userId) {
+    const res = await neonQuery(
+      env,
+      `SELECT chat_id FROM user_slips WHERE telegram_user_id = $1 AND chat_id LIKE '-%' ORDER BY id DESC LIMIT 1`,
+      [String(userId)]
+    );
+    const found = res?.rows?.[0]?.chat_id;
+    if (found) return String(found);
+  }
+  const allowed = String(env.ALLOWED_CHAT_IDS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith("-"));
+  if (allowed.length) return allowed[0];
+  return String(userId);
+}
+
+async function handleMiniAppApi(request, url, env) {
+  const origin = request.headers.get("Origin") || "";
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders(origin) });
+  }
+
+  const initDataRaw = request.headers.get("X-Telegram-Init-Data") || "";
+  const auth = await verifyTelegramInitData(initDataRaw, env.TELEGRAM_BOT_TOKEN);
+  if (!auth) {
+    return jsonResponse(
+      { ok: false, error: "Sessione Telegram non valida o scaduta. Riapri la Mini App da Telegram." },
+      401,
+      origin
+    );
+  }
+
+  const userId = auth.user.id;
+  const path = url.pathname;
+
+  try {
+    if (request.method === "GET" && path === "/api/me/bootstrap") {
+      await ensureUserSlipsSchema(env);
+      const [defaultStake, kpi, slipsRes] = await Promise.all([
+        getUserDefaultStake(env, userId, 5),
+        getUserSlipsKpi(env, userId),
+        env.DATABASE_URL
+          ? neonQuery(
+              env,
+              `SELECT * FROM user_slips WHERE telegram_user_id = $1 ORDER BY id DESC LIMIT 50`,
+              [String(userId)]
+            )
+          : Promise.resolve({ rows: [] }),
+      ]);
+
+      const slips = slipsRes?.rows || [];
+      const legsBySlip = {};
+      if (slips.length && env.DATABASE_URL) {
+        const slipIds = slips.map((s) => Number(s.id));
+        const ph = slipIds.map((_, i) => `$${i + 1}`).join(", ");
+        const legsRes = await neonQuery(
+          env,
+          `SELECT * FROM user_slip_legs WHERE slip_id IN (${ph}) ORDER BY id ASC`,
+          slipIds
+        );
+        const nowMs = Date.now();
+        for (const lg of legsRes?.rows || []) {
+          const sid = Number(lg.slip_id);
+          if (!legsBySlip[sid]) legsBySlip[sid] = [];
+          legsBySlip[sid].push({
+            ...lg,
+            visual: getLegVisualState(lg, nowMs),
+            short_selection: shortSelection(lg.market, lg.selection),
+            date_it: formatDateIt(lg.match_date, lg.kickoff_time),
+          });
+        }
+      }
+
+      const enrichedSlips = slips.map((s) => ({
+        ...s,
+        legs: legsBySlip[Number(s.id)] || [],
+      }));
+
+      return jsonResponse(
+        {
+          ok: true,
+          user: {
+            id: userId,
+            username: auth.user.username || "",
+            displayName: auth.displayName,
+          },
+          defaultStake,
+          kpi,
+          slips: enrichedSlips,
+        },
+        200,
+        origin
+      );
+    }
+
+    if (request.method === "POST" && path === "/api/me/budget") {
+      const body = await request.json().catch(() => ({}));
+      const val = parseFloat(String(body.stakeEur ?? "").replace(",", "."));
+      if (isNaN(val) || val < 0.5 || val > 50000) {
+        return jsonResponse({ ok: false, error: "Importo non valido (0.50€ – 50.000€)." }, 400, origin);
+      }
+      const rounded = Number(val.toFixed(2));
+      const ok = await saveUserDefaultStake(
+        env,
+        userId,
+        auth.user.username || auth.user.first_name || "",
+        rounded
+      );
+      if (!ok) {
+        return jsonResponse({ ok: false, error: "Impossibile salvare il budget su Neon." }, 500, origin);
+      }
+      return jsonResponse({ ok: true, defaultStake: rounded }, 200, origin);
+    }
+
+    if (request.method === "POST" && path === "/api/me/slips") {
+      const body = await request.json().catch(() => ({}));
+      const rawLegs = Array.isArray(body.legs) ? body.legs : [];
+      if (!rawLegs.length || rawLegs.length > 20) {
+        return jsonResponse({ ok: false, error: "Seleziona tra 1 e 20 eventi validi." }, 400, origin);
+      }
+      for (const lg of rawLegs) {
+        if (!(Number(lg?.odds) >= 1.01) || !lg?.market || !lg?.selection) {
+          return jsonResponse({ ok: false, error: "Dati evento o quota non validi." }, 400, origin);
+        }
+      }
+      const stakeEur = parseStake(body.stakeEur, 5);
+      const notifyChatId = await resolveNotifyChatId(env, userId);
+      const saved = await saveUserSlip(env, {
+        userId,
+        displayName: auth.displayName,
+        chatId: notifyChatId,
+        mode: String(body.mode || "mix"),
+        profileName: String(body.profileName || body.mode || "mix"),
+        stakeEur,
+        legs: rawLegs,
+      });
+      if (!saved) {
+        return jsonResponse({ ok: false, error: "Errore salvataggio schedina su Neon." }, 500, origin);
+      }
+      return jsonResponse({ ok: true, saved }, 201, origin);
+    }
+
+    const delMatch = path.match(/^\/api\/me\/slips\/(\d+)$/);
+    if (request.method === "DELETE" && delMatch) {
+      const slipId = parseInt(delMatch[1], 10);
+      const res = await deleteUserSlip(env, userId, slipId);
+      return jsonResponse(
+        { ok: Boolean(res.ok), reason: res.reason || null },
+        res.ok ? 200 : 400,
+        origin
+      );
+    }
+
+    return jsonResponse({ ok: false, error: "Endpoint non trovato." }, 404, origin);
+  } catch {
+    return jsonResponse({ ok: false, error: "Errore interno API Mini App." }, 500, origin);
+  }
+}
+
 export default {
   async fetch(request, env) {
+    const reqUrl = new URL(request.url);
+    if (reqUrl.pathname.startsWith("/api/")) {
+      return handleMiniAppApi(request, reqUrl, env);
+    }
+
     if (request.method !== "POST") {
       return new Response("Deep Analysis Betting Group Bot Webhook OK", { status: 200 });
     }
@@ -1901,10 +2168,11 @@ export default {
 
       if (data.startsWith("ms:") && chatId && msgId) {
         const [, action, p1, p2, p3] = data.split(":");
+        const miniBtn = getMiniAppButton(cq.message?.chat?.type === "private", env);
         try {
           if (action === "open" || action === "closed") {
             const idx = parseInt(p1 || "0", 10) || 0;
-            const view = await loadMySlipsCarousel(env, cqUserId, action, idx);
+            const view = await loadMySlipsCarousel(env, cqUserId, action, idx, miniBtn);
             await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
             await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
               chat_id: chatId,
@@ -1915,7 +2183,7 @@ export default {
             });
           } else if (action === "kpi") {
             const kpi = await getUserSlipsKpi(env, cqUserId);
-            const view = formatBalanceView(kpi);
+            const view = formatBalanceView(kpi, miniBtn);
             await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
             await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
               chat_id: chatId,
@@ -1957,7 +2225,7 @@ export default {
               show_alert: !res.ok,
             });
             if (res.ok) {
-              const view = await loadMySlipsCarousel(env, cqUserId, backTab, backPage);
+              const view = await loadMySlipsCarousel(env, cqUserId, backTab, backPage, miniBtn);
               await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
                 chat_id: chatId,
                 message_id: msgId,
@@ -2082,9 +2350,18 @@ export default {
 
     let reply = "";
     let replyMarkup = undefined;
+    const isPrivate = message.chat?.type === "private";
+    const miniBtn = getMiniAppButton(isPrivate, env);
 
     try {
-      if (cmd === "/start" || cmd === "/help") {
+      if (cmd === "/app" || (cmd === "/start" && (args[0] || "").toLowerCase() === "app")) {
+        reply =
+          "📱 <b>DABA Mini App</b>\n" +
+          "Costruttore schedine visuale (Mix &amp; 4 Profili), Bet Tracker live, KPI e Radar interattivo.";
+        replyMarkup = {
+          inline_keyboard: [[getMiniAppButton(isPrivate, env, "🚀 Avvia DABA Mini App")]],
+        };
+      } else if (cmd === "/start" || cmd === "/help") {
         const saved = await getUserDefaultStake(env, userId, 5);
         reply = formatHelp(saved);
         replyMarkup = {
@@ -2102,16 +2379,17 @@ export default {
               { text: "📋 Le mie schedine", callback_data: "ms:open:0" },
               { text: "📊 Bilancio personale", callback_data: "ms:kpi" },
             ],
+            [miniBtn],
           ],
         };
       } else if (cmd === "/mieschedine" || cmd === "/tracker") {
         const initTab = (args[0] || "").toLowerCase().startsWith("chius") ? "closed" : "open";
-        const view = await loadMySlipsCarousel(env, userId, initTab, 0);
+        const view = await loadMySlipsCarousel(env, userId, initTab, 0, miniBtn);
         reply = view.text;
         replyMarkup = view.replyMarkup;
       } else if (cmd === "/bilancio") {
         const kpi = await getUserSlipsKpi(env, userId);
-        const view = formatBalanceView(kpi);
+        const view = formatBalanceView(kpi, miniBtn);
         reply = view.text;
         replyMarkup = view.replyMarkup;
       } else if (cmd === "/setbudget") {
