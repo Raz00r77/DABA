@@ -124,16 +124,17 @@ def format_pick_message(
 
     if report:
         lines.append(
-            f"🛡 Rischio: <b>{html.escape(report.risk_flag)}</b> | "
-            f"Confidenza: <b>{html.escape(report.confidence_label)}</b>"
+            f"🛡 Rischio: <b>{html.escape(str(report.risk_flag or ''))}</b> | "
+            f"Confidenza: <b>{html.escape(str(report.confidence_label or ''))}</b>"
         )
         if report.key_factors:
             lines.append("")
             lines.append("🔍 <b>Fattori Chiave:</b>")
             for f in report.key_factors:
-                lines.append(f"• {html.escape(f)}")
+                f_str = ", ".join(str(x) for x in f) if isinstance(f, (list, tuple)) else str(f)
+                lines.append(f"• {html.escape(f_str)}")
         if report.rationale_it:
-            lines.append(f"\n🧠 <i>{html.escape(report.rationale_it)}</i>")
+            lines.append(f"\n🧠 <i>{html.escape(str(report.rationale_it))}</i>")
 
     lines.append("")
     lines.append(disclaimer)
