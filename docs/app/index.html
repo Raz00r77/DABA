@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./styles.css?v=4" />
-  <script defer src="./app.js?v=4"></script>
+  <link rel="stylesheet" href="./styles.css?v=5" />
+  <script defer src="./app.js?v=5"></script>
 </head>
 <body>
   <!-- KRONOS // SECURITY GATE OVERLAY (KV Password Auth) -->
@@ -92,6 +92,12 @@
             <button class="chip-btn sm" data-lg="IT" type="button">🇮🇹 Italia</button>
             <button class="chip-btn sm" data-lg="EU" type="button">🇪🇺 Esteri</button>
             <button class="chip-btn sm" data-lg="CUPS" type="button">🏆 Coppe</button>
+          </div>
+          <div class="chip-row compact" id="dateFilterBar">
+            <button class="chip-btn sm" data-days="0" type="button">🔥 Oggi</button>
+            <button class="chip-btn sm" data-days="3" type="button">⏳ 3g</button>
+            <button class="chip-btn sm" data-days="5" type="button">📆 5g</button>
+            <button class="chip-btn sm active" data-days="7" type="button">📅 7g</button>
           </div>
           <input
             type="search"

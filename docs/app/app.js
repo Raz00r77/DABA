@@ -37,6 +37,7 @@ const state = {
   mixPreset: "smart",
   strictProfile: "conservativo",
   leagueFilter: "ALL",
+  daysFilter: 7,
   search: "",
   stakeEur: 5,
   selectedLegs: [], // array of candidate objects (max 1 per match)
@@ -112,9 +113,10 @@ function formatDateIt(isoDate, kickoffTime = "") {
   return label;
 }
 
-function isFutureMatch(item) {
+function isFutureMatch(item, daysLimit = 7) {
   const todayRome = getRomeDateStr(0);
-  const maxDateRome = getRomeDateStr(7);
+  const maxDays = [0, 3, 5, 7].includes(Number(daysLimit)) ? Number(daysLimit) : 7;
+  const maxDateRome = getRomeDateStr(maxDays);
   const d = String(item?.match_date || "").slice(0, 10);
   if (d && d > maxDateRome) return false;
   const ko = item?.kickoff_time;
@@ -124,7 +126,7 @@ function isFutureMatch(item) {
       return koMs >= Date.now() + 3600 * 1000;
     }
   }
-  return d ? d > todayRome : false;
+  return d ? (maxDays === 0 ? d === todayRome : d > todayRome) : false;
 }
 
 function matchesLeagueGroup(item, groupCode) {
@@ -176,7 +178,7 @@ function getBuilderPool() {
   }
   const q = state.search.trim().toLowerCase();
   return source.filter((c) => {
-    if (!isFutureMatch(c)) return false;
+    if (!isFutureMatch(c, state.daysFilter)) return false;
     if (!matchesLeagueGroup(c, state.leagueFilter)) return false;
     if (q) {
       const hay = `${c.match || ""} ${humanizeLeague(c.league)} ${c.league || ""}`.toLowerCase();
@@ -770,6 +772,16 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       state.leagueFilter = btn.dataset.lg;
       document.querySelectorAll("[data-lg]").forEach((b) => b.classList.toggle("active", b === btn));
+      applyBuilderDefaultSelection();
+      renderBuilder();
+    });
+  });
+
+  document.querySelectorAll("[data-days]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const d = parseInt(btn.dataset.days || "7", 10);
+      state.daysFilter = [0, 3, 5, 7].includes(d) ? d : 7;
+      document.querySelectorAll("[data-days]").forEach((b) => b.classList.toggle("active", b === btn));
       applyBuilderDefaultSelection();
       renderBuilder();
     });

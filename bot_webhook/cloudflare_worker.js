@@ -891,9 +891,10 @@ function formatDateIt(isoDate, kickoffTime = "") {
   return dateLabel;
 }
 
-function isFutureMatch(item, todayRome) {
+function isFutureMatch(item, todayRome, daysLimit = 7) {
   const d = String(item?.match_date || "").slice(0, 10);
-  const maxDateRome = getRomeFutureDateStr(7);
+  const maxDays = [0, 3, 5, 7].includes(Number(daysLimit)) ? Number(daysLimit) : 7;
+  const maxDateRome = getRomeFutureDateStr(maxDays);
   if (d && d > maxDateRome) {
     return false;
   }
@@ -906,7 +907,18 @@ function isFutureMatch(item, todayRome) {
     }
   }
   if (!d) return true;
-  return d > todayRome;
+  return maxDays === 0 ? d === todayRome : d > todayRome;
+}
+
+function normalizeDaysLimit(raw, fallback = 7) {
+  const n = parseInt(String(raw ?? ""), 10);
+  return [0, 3, 5, 7].includes(n) ? n : fallback;
+}
+
+function formatDaysLabel(daysLimit) {
+  const d = normalizeDaysLimit(daysLimit, 7);
+  if (d === 0) return "Oggi";
+  return `${d}g`;
 }
 
 function normalizeLeagueFilter(raw) {
@@ -998,10 +1010,11 @@ function humanizeReason(leg) {
   return `${sharpPrefix}selezione supportata dai dati statistici recenti con quota sopra la soglia di valore.`;
 }
 
-function buildDynamicSlip(pool, targetLegs, profileLabel, leagueFilter = "ALL") {
+function buildDynamicSlip(pool, targetLegs, profileLabel, leagueFilter = "ALL", daysLimit = 7) {
   const todayRome = getRomeDateStr();
+  const dl = normalizeDaysLimit(daysLimit, 7);
   const candidates = (pool.ranked_candidates || []).filter(
-    (c) => isFutureMatch(c, todayRome) && matchesLeagueFilter(c, leagueFilter)
+    (c) => isFutureMatch(c, todayRome, dl) && matchesLeagueFilter(c, leagueFilter)
   );
   if (!candidates.length) return null;
 
@@ -1020,7 +1033,9 @@ function buildDynamicSlip(pool, targetLegs, profileLabel, leagueFilter = "ALL") 
   const minOdds = totProb > 0 ? Number((1.0 / totProb).toFixed(2)) : 999.0;
   const stakePct = Number(Math.max(0.001, 0.022 / Math.pow(n, 0.85)).toFixed(4));
 
-  const filterTag = leagueFilter && leagueFilter !== "ALL" ? ` · ${humanizeLeague(leagueFilter)}` : "";
+  const filterTag =
+    (leagueFilter && leagueFilter !== "ALL" ? ` · ${humanizeLeague(leagueFilter)}` : "") +
+    (dl < 7 ? ` · ${formatDaysLabel(dl)}` : "");
   return {
     profile: (profileLabel || `CATENA PERSONALIZZATA (${n} Eventi)`) + filterTag,
     legs_count: legs.length,
@@ -1034,17 +1049,18 @@ function buildDynamicSlip(pool, targetLegs, profileLabel, leagueFilter = "ALL") 
   };
 }
 
-function resolveSlip(pool, mode, customLegs, leagueFilter = "ALL") {
+function resolveSlip(pool, mode, customLegs, leagueFilter = "ALL", daysLimit = 7) {
   const todayRome = getRomeDateStr();
   const lf = String(leagueFilter || "ALL").toUpperCase();
+  const dl = normalizeDaysLimit(daysLimit, 7);
   const futurePoolCount = (pool.ranked_candidates || []).filter(
-    (c) => isFutureMatch(c, todayRome) && matchesLeagueFilter(c, lf)
+    (c) => isFutureMatch(c, todayRome, dl) && matchesLeagueFilter(c, lf)
   ).length;
 
-  if (lf === "ALL" && ["safe", "smart", "bomba", "superbomba", "jackpot"].includes(mode) && !customLegs) {
+  if (lf === "ALL" && dl === 7 && ["safe", "smart", "bomba", "superbomba", "jackpot"].includes(mode) && !customLegs) {
     const preset = pool.presets && pool.presets[mode];
-    if (preset && preset.legs && preset.legs.length > 0 && preset.legs.every((l) => isFutureMatch(l, todayRome))) {
-      return { slip: preset, mode, legsCount: preset.legs_count, leagueFilter: lf, maxAvail: Math.max(preset.legs_count, futurePoolCount) };
+    if (preset && preset.legs && preset.legs.length > 0 && preset.legs.every((l) => isFutureMatch(l, todayRome, dl))) {
+      return { slip: preset, mode, legsCount: preset.legs_count, leagueFilter: lf, daysLimit: dl, maxAvail: Math.max(preset.legs_count, futurePoolCount) };
     }
   }
   const fallbackLegs = { safe: 2, smart: 4, bomba: 6, superbomba: 9, jackpot: 12 };
@@ -1057,41 +1073,42 @@ function resolveSlip(pool, mode, customLegs, leagueFilter = "ALL") {
   };
   const n = customLegs || fallbackLegs[mode] || 4;
   const label = customLegs ? `CATENA PERSONALIZZATA (${Math.min(n, futurePoolCount)} Eventi)` : profileNames[mode];
-  const slip = buildDynamicSlip(pool, n, label, lf);
+  const slip = buildDynamicSlip(pool, n, label, lf, dl);
   return slip
-    ? { slip, mode: customLegs ? "custom" : mode, legsCount: slip.legs_count, leagueFilter: lf, maxAvail: futurePoolCount }
+    ? { slip, mode: customLegs ? "custom" : mode, legsCount: slip.legs_count, leagueFilter: lf, daysLimit: dl, maxAvail: futurePoolCount }
     : null;
 }
 
-function slipKeyboard(mode, stakeEur, legsCount, maxLegs, leagueFilter = "ALL", savedSlipId = null) {
+function slipKeyboard(mode, stakeEur, legsCount, maxLegs, leagueFilter = "ALL", savedSlipId = null, daysLimit = 7) {
   const s = Number(stakeEur);
   const lf = String(leagueFilter || "ALL").toUpperCase();
+  const dl = normalizeDaysLimit(daysLimit, 7);
   const cap = Math.min(15, maxLegs || 15);
   const lTag = mode === "custom" ? legsCount : 0;
 
   const trackRow = savedSlipId
     ? [{ text: `✅ Salvata (#${savedSlipId}) · Le mie schedine`, callback_data: "ms:open:0" }]
-    : [{ text: "📌 Salva / Segui questa schedina", callback_data: `trk:m:${mode}:${s}:${lTag}:${lf}` }];
+    : [{ text: "📌 Salva / Segui questa schedina", callback_data: `trk:m:${mode}:${s}:${lTag}:${lf}:${dl}` }];
 
   const row1 = [
-    { text: "🛡 Safe (2)", callback_data: `slip:safe:${s}:0:${lf}` },
-    { text: "⚡ Smart (4)", callback_data: `slip:smart:${s}:0:${lf}` },
-    { text: "💣 Bomba (6)", callback_data: `slip:bomba:${s}:0:${lf}` },
+    { text: "🛡 Safe (2)", callback_data: `slip:safe:${s}:0:${lf}:${dl}` },
+    { text: "⚡ Smart (4)", callback_data: `slip:smart:${s}:0:${lf}:${dl}` },
+    { text: "💣 Bomba (6)", callback_data: `slip:bomba:${s}:0:${lf}:${dl}` },
   ];
   const row2 = [
-    { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${s}:0:${lf}` },
-    { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${s}:0:${lf}` },
+    { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${s}:0:${lf}:${dl}` },
+    { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${s}:0:${lf}:${dl}` },
   ];
   const rows = [trackRow, row1, row2];
 
   const adjustRow = [];
   if (legsCount > 2) {
     const prevN = legsCount - 1;
-    adjustRow.push({ text: `➖ Rimuovi evento (${prevN})`, callback_data: `slip:custom:${s}:${prevN}:${lf}` });
+    adjustRow.push({ text: `➖ Rimuovi evento (${prevN})`, callback_data: `slip:custom:${s}:${prevN}:${lf}:${dl}` });
   }
   if (legsCount < cap) {
     const nextN = Math.min(cap, legsCount + 1);
-    adjustRow.push({ text: `➕ Aggiungi evento (${nextN})`, callback_data: `slip:custom:${s}:${nextN}:${lf}` });
+    adjustRow.push({ text: `➕ Aggiungi evento (${nextN})`, callback_data: `slip:custom:${s}:${nextN}:${lf}:${dl}` });
   }
   if (adjustRow.length) {
     rows.push(adjustRow);
@@ -1099,7 +1116,7 @@ function slipKeyboard(mode, stakeEur, legsCount, maxLegs, leagueFilter = "ALL", 
 
   const lgBtn = (code, label) => ({
     text: lf === code ? `✓ ${label}` : label,
-    callback_data: `slip:${mode}:${s}:${lTag}:${code}`,
+    callback_data: `slip:${mode}:${s}:${lTag}:${code}:${dl}`,
   });
   rows.push([
     lgBtn("ALL", "🌍 Tutti"),
@@ -1108,19 +1125,30 @@ function slipKeyboard(mode, stakeEur, legsCount, maxLegs, leagueFilter = "ALL", 
     lgBtn("CUPS", "🏆 Coppe"),
   ]);
 
+  const dtBtn = (d, label) => ({
+    text: dl === d ? `✓ ${label}` : label,
+    callback_data: `slip:${mode}:${s}:${lTag}:${lf}:${d}`,
+  });
   rows.push([
-    { text: "1€", callback_data: `slip:${mode}:1:${lTag}:${lf}` },
-    { text: "2€", callback_data: `slip:${mode}:2:${lTag}:${lf}` },
-    { text: "5€", callback_data: `slip:${mode}:5:${lTag}:${lf}` },
-    { text: "10€", callback_data: `slip:${mode}:10:${lTag}:${lf}` },
+    dtBtn(0, "🔥 Oggi"),
+    dtBtn(3, "⏳ 3g"),
+    dtBtn(5, "📆 5g"),
+    dtBtn(7, "📅 7g"),
+  ]);
+
+  rows.push([
+    { text: "1€", callback_data: `slip:${mode}:1:${lTag}:${lf}:${dl}` },
+    { text: "2€", callback_data: `slip:${mode}:2:${lTag}:${lf}:${dl}` },
+    { text: "5€", callback_data: `slip:${mode}:5:${lTag}:${lf}:${dl}` },
+    { text: "10€", callback_data: `slip:${mode}:10:${lTag}:${lf}:${dl}` },
   ]);
   rows.push([
-    { text: "🛡 Conservativo", callback_data: `prof:conservativo:${s}:${lf}:0` },
-    { text: "⚖️ Equilibrato", callback_data: `prof:equilibrato:${s}:${lf}:0` },
+    { text: "🛡 Conservativo", callback_data: `prof:conservativo:${s}:${lf}:0:${dl}` },
+    { text: "⚖️ Equilibrato", callback_data: `prof:equilibrato:${s}:${lf}:0:${dl}` },
   ]);
   rows.push([
-    { text: "🔥 Aggressivo", callback_data: `prof:aggressivo:${s}:${lf}:0` },
-    { text: "💣 Bomba (Cut)", callback_data: `prof:bomba:${s}:${lf}:0` },
+    { text: "🔥 Aggressivo", callback_data: `prof:aggressivo:${s}:${lf}:0:${dl}` },
+    { text: "💣 Bomba (Cut)", callback_data: `prof:bomba:${s}:${lf}:0:${dl}` },
   ]);
   return { inline_keyboard: rows };
 }
@@ -1153,19 +1181,20 @@ function getProfileCuts(pool, profKey) {
   return fallback[profKey] || fallback.conservativo;
 }
 
-function resolveStrictProfileSlip(pool, profKey, leagueFilter = "ALL", customLegs = 0) {
+function resolveStrictProfileSlip(pool, profKey, leagueFilter = "ALL", customLegs = 0, daysLimit = 7) {
   const todayRome = getRomeDateStr();
   const lf = String(leagueFilter || "ALL").toUpperCase();
+  const dl = normalizeDaysLimit(daysLimit, 7);
   const cuts = getProfileCuts(pool, profKey);
 
   // Strictly qualified events for this profile only (zero cross-profile fallback)
   let poolLegs = ((pool.profile_singles && pool.profile_singles[profKey]) || []).filter(
-    (l) => isFutureMatch(l, todayRome) && matchesLeagueFilter(l, lf)
+    (l) => isFutureMatch(l, todayRome, dl) && matchesLeagueFilter(l, lf)
   );
   if (!poolLegs.length && lf === "ALL") {
     const prebuilt = pool.profile_slips && pool.profile_slips[profKey];
     if (prebuilt && Array.isArray(prebuilt.legs)) {
-      poolLegs = prebuilt.legs.filter((l) => isFutureMatch(l, todayRome));
+      poolLegs = prebuilt.legs.filter((l) => isFutureMatch(l, todayRome, dl));
     }
   }
   const maxAvail = poolLegs.length;
@@ -1210,24 +1239,29 @@ function resolveStrictProfileSlip(pool, profKey, leagueFilter = "ALL", customLeg
   };
 }
 
-function strictProfileKeyboard(profKey, stakeEur, leagueFilter = "ALL", legsCount = 0, maxAvail = 0, savedSlipId = null) {
+function strictProfileKeyboard(profKey, stakeEur, leagueFilter = "ALL", legsCount = 0, maxAvail = 0, savedSlipId = null, daysLimit = 7) {
   const s = Number(stakeEur);
   const lf = String(leagueFilter || "ALL").toUpperCase();
+  const dl = normalizeDaysLimit(daysLimit, 7);
   const lTag = legsCount > 0 ? legsCount : 0;
   const pBtn = (k) => {
     const m = STRICT_PROFILE_META[k];
-    return { text: profKey === k ? `✓ ${m.icon} ${m.short}` : `${m.icon} ${m.short}`, callback_data: `prof:${k}:${s}:${lf}:0` };
+    return { text: profKey === k ? `✓ ${m.icon} ${m.short}` : `${m.icon} ${m.short}`, callback_data: `prof:${k}:${s}:${lf}:0:${dl}` };
   };
   const lgBtn = (code, label) => ({
     text: lf === code ? `✓ ${label}` : label,
-    callback_data: `prof:${profKey}:${s}:${code}:0`,
+    callback_data: `prof:${profKey}:${s}:${code}:0:${dl}`,
+  });
+  const dtBtn = (d, label) => ({
+    text: dl === d ? `✓ ${label}` : label,
+    callback_data: `prof:${profKey}:${s}:${lf}:0:${d}`,
   });
   const rows = [];
   if (legsCount > 0) {
     rows.push(
       savedSlipId
         ? [{ text: `✅ Salvata (#${savedSlipId}) · Le mie schedine`, callback_data: "ms:open:0" }]
-        : [{ text: "📌 Salva / Segui questa schedina", callback_data: `trk:p:${profKey}:${s}:${lf}:${lTag}` }]
+        : [{ text: "📌 Salva / Segui questa schedina", callback_data: `trk:p:${profKey}:${s}:${lf}:${lTag}:${dl}` }]
     );
   }
   rows.push([pBtn("conservativo"), pBtn("equilibrato")]);
@@ -1236,11 +1270,11 @@ function strictProfileKeyboard(profKey, stakeEur, leagueFilter = "ALL", legsCoun
   const adjustRow = [];
   if (legsCount > 1) {
     const prevN = legsCount - 1;
-    adjustRow.push({ text: `➖ Rimuovi evento (${prevN})`, callback_data: `prof:${profKey}:${s}:${lf}:${prevN}` });
+    adjustRow.push({ text: `➖ Rimuovi evento (${prevN})`, callback_data: `prof:${profKey}:${s}:${lf}:${prevN}:${dl}` });
   }
   if (legsCount > 0 && legsCount < Math.min(15, maxAvail)) {
     const nextN = legsCount + 1;
-    adjustRow.push({ text: `➕ Aggiungi evento (${nextN})`, callback_data: `prof:${profKey}:${s}:${lf}:${nextN}` });
+    adjustRow.push({ text: `➕ Aggiungi evento (${nextN})`, callback_data: `prof:${profKey}:${s}:${lf}:${nextN}:${dl}` });
   }
   if (adjustRow.length) {
     rows.push(adjustRow);
@@ -1253,19 +1287,26 @@ function strictProfileKeyboard(profKey, stakeEur, leagueFilter = "ALL", legsCoun
     lgBtn("CUPS", "🏆 Coppe"),
   ]);
   rows.push([
-    { text: "1€", callback_data: `prof:${profKey}:1:${lf}:${lTag}` },
-    { text: "2€", callback_data: `prof:${profKey}:2:${lf}:${lTag}` },
-    { text: "5€", callback_data: `prof:${profKey}:5:${lf}:${lTag}` },
-    { text: "10€", callback_data: `prof:${profKey}:10:${lf}:${lTag}` },
+    dtBtn(0, "🔥 Oggi"),
+    dtBtn(3, "⏳ 3g"),
+    dtBtn(5, "📆 5g"),
+    dtBtn(7, "📅 7g"),
   ]);
-  rows.push([{ text: "🔀 Torna a Modalità Mix", callback_data: `slip:smart:${s}:0:${lf}` }]);
+  rows.push([
+    { text: "1€", callback_data: `prof:${profKey}:1:${lf}:${lTag}:${dl}` },
+    { text: "2€", callback_data: `prof:${profKey}:2:${lf}:${lTag}:${dl}` },
+    { text: "5€", callback_data: `prof:${profKey}:5:${lf}:${lTag}:${dl}` },
+    { text: "10€", callback_data: `prof:${profKey}:10:${lf}:${lTag}:${dl}` },
+  ]);
+  rows.push([{ text: "🔀 Torna a Modalità Mix", callback_data: `slip:smart:${s}:0:${lf}:${dl}` }]);
   return { inline_keyboard: rows };
 }
 
-function formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter = "ALL", customLegs = 0) {
+function formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter = "ALL", customLegs = 0, daysLimit = 7) {
   const cuts = getProfileCuts(pool, profKey);
   const meta = STRICT_PROFILE_META[profKey] || { icon: "🎯", label: profKey.toUpperCase() };
-  const resolved = resolveStrictProfileSlip(pool, profKey, leagueFilter, customLegs);
+  const dl = normalizeDaysLimit(daysLimit, 7);
+  const resolved = resolveStrictProfileSlip(pool, profKey, leagueFilter, customLegs, dl);
   const slip = resolved.slip;
   const cutLine =
     `📏 <b>Cut Profilo:</b> Quota <b>${Number(cuts.min_odds).toFixed(2)}–${Number(cuts.max_odds).toFixed(2)}</b> · ` +
@@ -2256,7 +2297,7 @@ export default {
         : [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || "Utente";
 
       if (data.startsWith("trk:") && chatId && msgId) {
-        const [, kind, arg2, stakeStr, arg4, arg5] = data.split(":");
+        const [, kind, arg2, stakeStr, arg4, arg5, arg6] = data.split(":");
         const stakeEur = parseStake(stakeStr, 5);
         try {
           const pool = await fetchJson(weeklyUrl);
@@ -2270,7 +2311,8 @@ export default {
             const mode = arg2 || "smart";
             const customLegs = parseInt(arg4 || "0", 10) || 0;
             const leagueFilter = arg5 || "ALL";
-            const resolved = resolveSlip(pool, mode, customLegs, leagueFilter);
+            const dl = normalizeDaysLimit(arg6, 7);
+            const resolved = resolveSlip(pool, mode, customLegs, leagueFilter, dl);
             if (resolved?.slip?.legs?.length) {
               legs = resolved.slip.legs;
               saveMode = "mix";
@@ -2286,7 +2328,7 @@ export default {
               });
               if (saved) {
                 updatedText = formatSlip(resolved.slip, stakeEur);
-                updatedKb = slipKeyboard(resolved.mode, stakeEur, resolved.legsCount, resolved.maxAvail, resolved.leagueFilter, saved.id);
+                updatedKb = slipKeyboard(resolved.mode, stakeEur, resolved.legsCount, resolved.maxAvail, resolved.leagueFilter, saved.id, dl);
                 await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
                   callback_query_id: cq.id,
                   text: `✅ Schedina #${saved.id} salvata! Ti avviserò nel gruppo all'esito.`,
@@ -2298,7 +2340,8 @@ export default {
             const profKey = normalizeStrictProfile(arg2) || "conservativo";
             const leagueFilter = arg4 || "ALL";
             const customLegs = parseInt(arg5 || "0", 10) || 0;
-            const resolved = resolveStrictProfileSlip(pool, profKey, leagueFilter, customLegs);
+            const dl = normalizeDaysLimit(arg6, 7);
+            const resolved = resolveStrictProfileSlip(pool, profKey, leagueFilter, customLegs, dl);
             if (resolved?.slip?.legs?.length) {
               legs = resolved.slip.legs;
               saveMode = "profilo";
@@ -2313,9 +2356,9 @@ export default {
                 legs,
               });
               if (saved) {
-                const rendered = formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter, customLegs);
+                const rendered = formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter, customLegs, dl);
                 updatedText = rendered.text;
-                updatedKb = strictProfileKeyboard(profKey, stakeEur, leagueFilter, rendered.legsCount, rendered.maxAvail, saved.id);
+                updatedKb = strictProfileKeyboard(profKey, stakeEur, leagueFilter, rendered.legsCount, rendered.maxAvail, saved.id, dl);
                 await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
                   callback_query_id: cq.id,
                   text: `✅ Schedina #${saved.id} salvata! Ti avviserò nel gruppo all'esito.`,
@@ -2428,13 +2471,14 @@ export default {
       await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", { callback_query_id: cq.id });
 
       if (data.startsWith("slip:") && chatId && msgId) {
-        const [, mode, stakeStr, legsStr, lfRaw] = data.split(":");
+        const [, mode, stakeStr, legsStr, lfRaw, daysRaw] = data.split(":");
         const stakeEur = parseStake(stakeStr, 5);
         const customLegs = parseInt(legsStr || "0", 10) || 0;
         const leagueFilter = lfRaw || "ALL";
+        const dl = normalizeDaysLimit(daysRaw, 7);
         try {
           const pool = await fetchJson(weeklyUrl);
-          const resolved = resolveSlip(pool, mode, customLegs, leagueFilter);
+          const resolved = resolveSlip(pool, mode, customLegs, leagueFilter, dl);
           if (resolved) {
             const text = formatSlip(resolved.slip, stakeEur);
             const kb = slipKeyboard(
@@ -2442,7 +2486,9 @@ export default {
               stakeEur,
               resolved.legsCount,
               resolved.maxAvail,
-              resolved.leagueFilter
+              resolved.leagueFilter,
+              null,
+              dl
             );
             await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
               chat_id: chatId,
@@ -2455,27 +2501,28 @@ export default {
             await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
               chat_id: chatId,
               message_id: msgId,
-              text: `⏳ Nessun evento futuro disponibile per il filtro <b>${escapeHtml(humanizeLeague(leagueFilter))}</b>.\nProva a selezionare <b>🌍 Tutti</b> qui sotto.` + DISCLAIMER,
+              text: `⏳ Nessun evento futuro disponibile per il filtro <b>${escapeHtml(humanizeLeague(leagueFilter))}</b> (finestra <b>${formatDaysLabel(dl)}</b>).\nProva ad allargare i filtri qui sotto.` + DISCLAIMER,
               parse_mode: "HTML",
-              reply_markup: slipKeyboard("smart", stakeEur, 2, 15, leagueFilter),
+              reply_markup: slipKeyboard("smart", stakeEur, 2, 15, leagueFilter, null, dl),
             });
           }
         } catch {}
       } else if (data.startsWith("prof:") && chatId && msgId) {
-        const [, profKeyRaw, stakeStr, lfRaw, legsStr] = data.split(":");
+        const [, profKeyRaw, stakeStr, lfRaw, legsStr, daysRaw] = data.split(":");
         const profKey = normalizeStrictProfile(profKeyRaw) || "conservativo";
         const stakeEur = parseStake(stakeStr, 5);
         const leagueFilter = lfRaw || "ALL";
         const customLegs = parseInt(legsStr || "0", 10) || 0;
+        const dl = normalizeDaysLimit(daysRaw, 7);
         try {
           const pool = await fetchJson(weeklyUrl);
-          const rendered = formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter, customLegs);
+          const rendered = formatStrictProfileSlip(pool, profKey, stakeEur, leagueFilter, customLegs, dl);
           await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
             chat_id: chatId,
             message_id: msgId,
             text: rendered.text,
             parse_mode: "HTML",
-            reply_markup: strictProfileKeyboard(profKey, stakeEur, leagueFilter, rendered.legsCount, rendered.maxAvail),
+            reply_markup: strictProfileKeyboard(profKey, stakeEur, leagueFilter, rendered.legsCount, rendered.maxAvail, null, dl),
           });
         } catch {}
       } else if (data.startsWith("prop:") && chatId && msgId) {
@@ -2651,6 +2698,7 @@ export default {
         let forceMix = false;
         let customLegs = 0;
         let leagueFilter = "ALL";
+        let daysLimit = 7;
         const numericArgs = [];
 
         for (const a of args) {
@@ -2658,6 +2706,14 @@ export default {
           const lfMatch = normalizeLeagueFilter(a);
           if (low === "mix" || low === "misto") {
             forceMix = true;
+          } else if (low === "oggi" || low === "today") {
+            daysLimit = 0;
+          } else if (low === "3g" || low === "3gg" || low === "3d") {
+            daysLimit = 3;
+          } else if (low === "5g" || low === "5gg" || low === "5d") {
+            daysLimit = 5;
+          } else if (low === "7g" || low === "7gg" || low === "7d") {
+            daysLimit = 7;
           } else if (low === "profilo" || low === "profile") {
             continue;
           } else if (["safe", "smart", "superbomba", "jackpot"].includes(low)) {
@@ -2691,14 +2747,14 @@ export default {
 
         const pool = await fetchJson(weeklyUrl);
         if (strictProfile && !forceMix) {
-          const rendered = formatStrictProfileSlip(pool, strictProfile, stakeEur, leagueFilter, customLegs);
+          const rendered = formatStrictProfileSlip(pool, strictProfile, stakeEur, leagueFilter, customLegs, daysLimit);
           reply = rendered.text;
-          replyMarkup = strictProfileKeyboard(strictProfile, stakeEur, leagueFilter, rendered.legsCount, rendered.maxAvail);
+          replyMarkup = strictProfileKeyboard(strictProfile, stakeEur, leagueFilter, rendered.legsCount, rendered.maxAvail, null, daysLimit);
         } else {
-          const resolved = resolveSlip(pool, mode, customLegs, leagueFilter);
+          const resolved = resolveSlip(pool, mode, customLegs, leagueFilter, daysLimit);
           if (!resolved) {
-            reply = `⏳ Nessuna schedina futura disponibile per il filtro <b>${escapeHtml(humanizeLeague(leagueFilter))}</b> (aggiornamento: ${escapeHtml(pool.updated_at || "N/D")}).`;
-            replyMarkup = slipKeyboard("smart", stakeEur, 2, 15, leagueFilter);
+            reply = `⏳ Nessuna schedina futura disponibile per il filtro <b>${escapeHtml(humanizeLeague(leagueFilter))}</b> (${formatDaysLabel(daysLimit)}, aggiornamento: ${escapeHtml(pool.updated_at || "N/D")}).`;
+            replyMarkup = slipKeyboard("smart", stakeEur, 2, 15, leagueFilter, null, daysLimit);
           } else {
             reply = formatSlip(resolved.slip, stakeEur);
             replyMarkup = slipKeyboard(
@@ -2706,7 +2762,9 @@ export default {
               stakeEur,
               resolved.legsCount,
               resolved.maxAvail,
-              resolved.leagueFilter
+              resolved.leagueFilter,
+              null,
+              daysLimit
             );
           }
         }
