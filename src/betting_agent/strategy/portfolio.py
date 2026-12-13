@@ -8,6 +8,7 @@ from typing import Any
 
 from betting_agent.config import StrategyConfig
 from betting_agent.models.devig import compute_ev, min_acceptable_odds
+from betting_agent.models.dixon_coles import compute_bivariate_markets
 from betting_agent.models.predictor import MatchPrediction
 from betting_agent.strategy.kelly import fractional_kelly_stake
 
@@ -82,39 +83,62 @@ def extract_candidates(
         if dnb_a > 1.15:
             market_odds.append(("DNB", "AWAY", dnb_a))
 
-    # Derive market-anchored Totals (Over 1.5, Under 3.5) and Multigol (1-3, 2-4) from Over/Under 2.5 odds
+    # Derive bivariate Dixon-Coles market-anchored odds (zero leakage from model) for Totals, BTTS, Multigol & Combo
     oo25, ou25 = match_row.get("odds_over25"), match_row.get("odds_under25")
     if oo25 and ou25 and float(oo25) > 1.05 and float(ou25) > 1.05:
         inv_o = 1.0 / float(oo25)
         inv_u = 1.0 / float(ou25)
         p_mkt_o25 = max(0.05, min(0.95, inv_o / (inv_o + inv_u)))
-        # Bisection for market-implied Poisson total goals lambda (zero leakage from model)
-        lo, hi = 0.5, 6.0
+
+        h_share = 0.54
+        if oh and od and oa and float(oh) > 1.0 and float(od) > 1.0 and float(oa) > 1.0:
+            ih, id_, ia = 1.0 / float(oh), 1.0 / float(od), 1.0 / float(oa)
+            sum_1x2 = ih + id_ + ia
+            if sum_1x2 > 0:
+                h_share = max(0.24, min(0.76, (ih + 0.5 * id_) / sum_1x2))
+
+        lo, hi = 0.6, 6.0
         for _ in range(18):
             mid = 0.5 * (lo + hi)
-            p_mid = 1.0 - math.exp(-mid) * (1.0 + mid + 0.5 * mid * mid)
-            if p_mid < p_mkt_o25:
+            g_mid = compute_bivariate_markets(mid * h_share, mid * (1.0 - h_share), rho=-0.06, max_goals=8)
+            if g_mid["prob_over25"] < p_mkt_o25:
                 lo = mid
             else:
                 hi = mid
-        lam_mkt = 0.5 * (lo + hi)
-        em = math.exp(-lam_mkt)
-        p_mkt_o15 = max(0.05, min(0.96, 1.0 - em * (1.0 + lam_mkt)))
-        p_mkt_u35 = max(0.05, min(0.96, em * (1.0 + lam_mkt + 0.5 * lam_mkt**2 + (lam_mkt**3) / 6.0)))
-        p_mkt_mg13 = max(0.05, min(0.92, em * (lam_mkt + 0.5 * lam_mkt**2 + (lam_mkt**3) / 6.0)))
-        p_mkt_mg24 = max(0.05, min(0.92, em * (0.5 * lam_mkt**2 + (lam_mkt**3) / 6.0 + (lam_mkt**4) / 24.0)))
-        o15_proxy = round((1.0 / p_mkt_o15) * 0.97, 2)
-        u35_proxy = round((1.0 / p_mkt_u35) * 0.97, 2)
-        mg13_proxy = round((1.0 / p_mkt_mg13) * 0.97, 2)
-        mg24_proxy = round((1.0 / p_mkt_mg24) * 0.97, 2)
-        if o15_proxy > 1.08:
-            market_odds.append(("TOTALS", "OVER_1.5", o15_proxy))
-        if u35_proxy > 1.08:
-            market_odds.append(("TOTALS", "UNDER_3.5", u35_proxy))
-        if mg13_proxy > 1.12:
-            market_odds.append(("MULTIGOL", "1_3", mg13_proxy))
-        if mg24_proxy > 1.12:
-            market_odds.append(("MULTIGOL", "2_4", mg24_proxy))
+        tot_lam = 0.5 * (lo + hi)
+        mkt_grid = compute_bivariate_markets(
+            tot_lam * h_share,
+            tot_lam * (1.0 - h_share),
+            rho=-0.06,
+            max_goals=8,
+        )
+
+        derived_specs = [
+            ("TOTALS", "OVER_1.5", mkt_grid["prob_over15"]),
+            ("TOTALS", "UNDER_1.5", mkt_grid["prob_under15"]),
+            ("TOTALS", "OVER_3.5", mkt_grid["prob_over35"]),
+            ("TOTALS", "UNDER_3.5", mkt_grid["prob_under35"]),
+            ("BTTS", "YES", mkt_grid["prob_btts_yes"]),
+            ("BTTS", "NO", mkt_grid["prob_btts_no"]),
+            ("MULTIGOL", "1_3", mkt_grid["prob_multigol_1_3"]),
+            ("MULTIGOL", "1_4", mkt_grid["prob_multigol_1_4"]),
+            ("MULTIGOL", "1_5", mkt_grid["prob_multigol_1_5"]),
+            ("MULTIGOL", "2_3", mkt_grid["prob_multigol_2_3"]),
+            ("MULTIGOL", "2_4", mkt_grid["prob_multigol_2_4"]),
+            ("MULTIGOL", "2_5", mkt_grid["prob_multigol_2_5"]),
+            ("COMBO", "1X_U3.5", mkt_grid["prob_combo_1x_u35"]),
+            ("COMBO", "X2_U3.5", mkt_grid["prob_combo_x2_u35"]),
+            ("COMBO", "1X_O1.5", mkt_grid["prob_combo_1x_o15"]),
+            ("COMBO", "X2_O1.5", mkt_grid["prob_combo_x2_o15"]),
+            ("COMBO", "1_O1.5", mkt_grid["prob_combo_1_o15"]),
+            ("COMBO", "2_O1.5", mkt_grid["prob_combo_2_o15"]),
+        ]
+        for d_mkt, d_sel, p_mkt in derived_specs:
+            p_c = max(0.05, min(0.95, float(p_mkt)))
+            vig = 0.945 if (p_c >= 0.72 or p_c < 0.40) else 0.955
+            proxy_odds = round((1.0 / p_c) * vig, 2)
+            if 1.10 <= proxy_odds <= 5.50:
+                market_odds.append((d_mkt, d_sel, proxy_odds))
 
     for market, sel, odds_val in market_odds:
         if not odds_val or float(odds_val) <= 1.05:

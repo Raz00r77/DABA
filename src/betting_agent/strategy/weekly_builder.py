@@ -100,7 +100,7 @@ def _build_slip_from_pool(
         filtered.append(c)
 
     filtered.sort(
-        key=lambda c: c.ev + 0.25 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
+        key=lambda c: c.ev + 0.12 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
         reverse=True,
     )
 
@@ -261,7 +261,7 @@ def build_weekly_pool_payload(
     # 2. Ranked candidates (top 40 uncorrelated legs across distinct matches for extendable chain & league filters)
     ranked_raw = sorted(
         [c for c in candidates if c.model_prob >= 0.35 and -0.05 <= c.ev <= 0.25 and c.odds <= 3.50],
-        key=lambda c: c.ev + 0.25 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
+        key=lambda c: c.ev + 0.12 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
         reverse=True,
     )
     ranked_candidates: list[dict[str, Any]] = []
@@ -344,6 +344,7 @@ def build_weekly_pool_payload(
     sorted_props = sorted(props_signals, key=lambda s: float(s.get("model_prob") or 0.0), reverse=True)
     shots_props = [s for s in sorted_props if str(s.get("prop_type", "")).endswith("_SOT")][:12]
     cards_props = [s for s in sorted_props if "CARD" in str(s.get("prop_type", ""))][:12]
+    scorers_props = [s for s in sorted_props if str(s.get("prop_type", "")) == "PLAYER_GOAL"][:12]
 
     strategy_cfg = cfg or get_strategy_config()
     profiles_data = build_profiles_payload(
@@ -375,7 +376,8 @@ def build_weekly_pool_payload(
         "props": {
             "shots": shots_props,
             "cards": cards_props,
-            "all": sorted_props[:24],
+            "scorers": scorers_props,
+            "all": sorted_props[:36],
         },
         "dossiers": match_dossiers,
         "matches": matches_summary or [],

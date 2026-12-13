@@ -65,8 +65,10 @@ function humanizeSelection(leg) {
   }
   if (m === "TOTALS") {
     if (s === "OVER_1.5") return "Over 1.5 Gol (almeno 2 gol totali)";
+    if (s === "UNDER_1.5") return "Under 1.5 Gol (massimo 1 gol totale)";
     if (s === "OVER_2.5") return "Over 2.5 Gol (almeno 3 gol totali)";
     if (s === "UNDER_2.5") return "Under 2.5 Gol (massimo 2 gol totali)";
+    if (s === "OVER_3.5") return "Over 3.5 Gol (almeno 4 gol totali)";
     if (s === "UNDER_3.5") return "Under 3.5 Gol (massimo 3 gol totali)";
   }
   if (m === "BTTS") {
@@ -83,11 +85,19 @@ function humanizeSelection(leg) {
   }
   if (m === "MULTIGOL") {
     if (s === "1_3") return "Multigol 1-3 (da 1 a 3 gol totali)";
+    if (s === "1_4") return "Multigol 1-4 (da 1 a 4 gol totali)";
+    if (s === "1_5") return "Multigol 1-5 (da 1 a 5 gol totali)";
+    if (s === "2_3") return "Multigol 2-3 (da 2 a 3 gol totali)";
     if (s === "2_4") return "Multigol 2-4 (da 2 a 4 gol totali)";
+    if (s === "2_5") return "Multigol 2-5 (da 2 a 5 gol totali)";
   }
   if (m === "COMBO") {
     if (s === "1X_U3.5") return "Combo: 1X + Under 3.5 Gol";
+    if (s === "X2_U3.5") return "Combo: X2 + Under 3.5 Gol";
+    if (s === "1X_O1.5") return "Combo: 1X + Over 1.5 Gol";
+    if (s === "X2_O1.5") return "Combo: X2 + Over 1.5 Gol";
     if (s === "1_O1.5") return "Combo: 1 + Over 1.5 Gol";
+    if (s === "2_O1.5") return "Combo: 2 + Over 1.5 Gol";
   }
   return escapeHtml(`${leg.market} ${leg.selection}`);
 }
@@ -643,7 +653,7 @@ function shortSelection(market, selection) {
   if (m === "TOTALS") return s.replace("_", " ").replace("OVER", "Over").replace("UNDER", "Under");
   if (m === "BTTS") return s === "YES" ? "GG" : "NG";
   if (m === "MULTIGOL") return `MG ${s.replace("_", "-")}`;
-  if (m === "COMBO") return s.replace("_", "+");
+  if (m === "COMBO") return s.replace("_", "+").replace("U", "Un").replace("O", "Ov");
   return `${m} ${s}`.trim();
 }
 
@@ -1350,9 +1360,16 @@ function formatPropsView(pool, category = "ALL", leagueFilter = "ALL") {
     items = items.filter((s) => String(s.prop_type || "").endsWith("_SOT"));
   } else if (category === "CARDS") {
     items = items.filter((s) => String(s.prop_type || "").includes("CARD"));
+  } else if (category === "GOALS") {
+    items = items.filter((s) => String(s.prop_type || "") === "PLAYER_GOAL");
   }
 
-  const catTitles = { ALL: "Tutti i Mercati", SHOTS: "🎯 Tiri in Porta", CARDS: "🟨 Cartellini & Arbitro" };
+  const catTitles = {
+    ALL: "Tutti i Mercati",
+    SHOTS: "🎯 Tiri in Porta",
+    CARDS: "🟨 Cartellini & Arbitro",
+    GOALS: "⚽ Probabili Marcatori",
+  };
   const lfLabel = leagueFilter === "ALL" ? "Tutti i Campionati" : humanizeLeague(leagueFilter);
   const lines = [
     `🔬 <b>PLAYER &amp; TEAM PROPS — ${escapeHtml(catTitles[category] || category)}</b>`,
@@ -1362,10 +1379,11 @@ function formatPropsView(pool, category = "ALL", leagueFilter = "ALL") {
 
   if (!items.length) {
     lines.push("⏳ Nessun segnale Player/Team Props disponibile con questo filtro al momento.");
-    lines.push("<i>Assicurati di aver eseguito l'ultimo Early Value Scan v2.1 su GitHub Actions.</i>");
+    lines.push("<i>Assicurati di aver eseguito l'ultimo Early Value Scan su GitHub Actions.</i>");
   } else {
     items.slice(0, 7).forEach((s, idx) => {
-      const icon = String(s.prop_type || "").includes("CARD") ? "🟨" : "🎯";
+      const pt = String(s.prop_type || "");
+      const icon = pt.includes("CARD") ? "🟨" : pt === "PLAYER_GOAL" ? "⚽" : "🎯";
       const probPct = (Number(s.model_prob || 0) * 100).toFixed(0);
       lines.push(
         `${idx + 1}. ${icon} <b>${escapeHtml(s.selection)}</b>\n` +
@@ -1385,7 +1403,7 @@ function propsKeyboard(category = "ALL", leagueFilter = "ALL") {
   const lBtn = (code, label) => ({ text: lf === code ? `✓ ${label}` : label, callback_data: `prop:${cat}:${code}` });
   return {
     inline_keyboard: [
-      [cBtn("SHOTS", "🎯 Tiri in Porta"), cBtn("CARDS", "🟨 Cartellini"), cBtn("ALL", "🔥 Tutti")],
+      [cBtn("GOALS", "⚽ Marcatori"), cBtn("SHOTS", "🎯 Tiri"), cBtn("CARDS", "🟨 Cartellini"), cBtn("ALL", "🔥 Tutti")],
       [lBtn("ALL", "🌍 Tutti"), lBtn("IT", "🇮🇹 Italia"), lBtn("EU", "🇪🇺 Esteri"), lBtn("CUPS", "🏆 Coppe")],
     ],
   };
@@ -1479,6 +1497,15 @@ function formatMatchDossierTab(pool, matchId, tab = "ov", profKey = "conservativ
       });
     } else {
       lines.push("• Dati tiratori individuali in aggiornamento al prossimo ingest Understat/API-Football.");
+    }
+    const scorers = d.top_scorers || [];
+    if (scorers.length) {
+      lines.push("\n⚽ <b>Probabili Marcatori (90'):</b>");
+      scorers.forEach((sc) => {
+        lines.push(
+          `• <b>${escapeHtml(sc.player)}</b> (${escapeHtml(sc.team)}) — ${sc.xg_per90} xG/90' → Gol al <b>${(sc.prob * 100).toFixed(0)}%</b> (Min ADM: ${sc.min_fair_odds})`
+        );
+      });
     }
   } else if (tab === "ref") {
     const ref = d.referee || {};

@@ -34,10 +34,14 @@ def humanize_leg_selection(leg: BetCandidate) -> str:
     if m == "TOTALS":
         if s == "OVER_1.5":
             return "Over 1.5 Gol (almeno 2 gol totali)"
+        if s == "UNDER_1.5":
+            return "Under 1.5 Gol (massimo 1 gol totale)"
         if s == "OVER_2.5":
             return "Over 2.5 Gol (almeno 3 gol totali)"
         if s == "UNDER_2.5":
             return "Under 2.5 Gol (massimo 2 gol totali)"
+        if s == "OVER_3.5":
+            return "Over 3.5 Gol (almeno 4 gol totali)"
         if s == "UNDER_3.5":
             return "Under 3.5 Gol (massimo 3 gol totali)"
     if m == "BTTS":
@@ -58,13 +62,29 @@ def humanize_leg_selection(leg: BetCandidate) -> str:
     if m == "MULTIGOL":
         if s == "1_3":
             return "Multigol 1-3 (da 1 a 3 gol totali)"
+        if s == "1_4":
+            return "Multigol 1-4 (da 1 a 4 gol totali)"
+        if s == "1_5":
+            return "Multigol 1-5 (da 1 a 5 gol totali)"
+        if s == "2_3":
+            return "Multigol 2-3 (da 2 a 3 gol totali)"
         if s == "2_4":
             return "Multigol 2-4 (da 2 a 4 gol totali)"
+        if s == "2_5":
+            return "Multigol 2-5 (da 2 a 5 gol totali)"
     if m == "COMBO":
         if s == "1X_U3.5":
             return "Combo: 1X + Under 3.5 Gol"
+        if s == "X2_U3.5":
+            return "Combo: X2 + Under 3.5 Gol"
+        if s == "1X_O1.5":
+            return "Combo: 1X + Over 1.5 Gol"
+        if s == "X2_O1.5":
+            return "Combo: X2 + Over 1.5 Gol"
         if s == "1_O1.5":
             return "Combo: 1 + Over 1.5 Gol"
+        if s == "2_O1.5":
+            return "Combo: 2 + Over 1.5 Gol"
     return f"{leg.market} · {leg.selection}"
 
 

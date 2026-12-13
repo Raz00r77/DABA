@@ -1894,6 +1894,10 @@ def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:
             return total < 2.5
         if s == "OVER_1.5":
             return total > 1.5
+        if s == "UNDER_1.5":
+            return total < 1.5
+        if s == "OVER_3.5":
+            return total > 3.5
         if s == "UNDER_3.5":
             return total < 3.5
     if m == "BTTS":
@@ -1904,11 +1908,27 @@ def _evaluate_leg(market: str, selection: str, hg: int, ag: int) -> bool:
     if m == "MULTIGOL":
         if s == "1_3":
             return 1 <= total <= 3
+        if s == "1_4":
+            return 1 <= total <= 4
+        if s == "1_5":
+            return 1 <= total <= 5
+        if s == "2_3":
+            return 2 <= total <= 3
         if s == "2_4":
             return 2 <= total <= 4
+        if s == "2_5":
+            return 2 <= total <= 5
     if m == "COMBO":
         if s == "1X_U3.5":
             return hg >= ag and total <= 3
+        if s == "X2_U3.5":
+            return hg <= ag and total <= 3
+        if s == "1X_O1.5":
+            return hg >= ag and total >= 2
+        if s == "X2_O1.5":
+            return hg <= ag and total >= 2
         if s == "1_O1.5":
             return hg > ag and total >= 2
+        if s == "2_O1.5":
+            return hg < ag and total >= 2
     return False

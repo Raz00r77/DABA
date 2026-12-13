@@ -29,7 +29,7 @@ from betting_agent.ingestion.rss_news import fetch_team_news_snippets
 from betting_agent.ingestion.team_names import normalize_team_name
 from betting_agent.ingestion.understat import fetch_understat_season_bundle
 from betting_agent.ingestion.weather import fetch_stadium_weather
-from betting_agent.models.predictor import MatchPredictor, apply_market_shrinkage
+from betting_agent.models.predictor import MatchPredictor, apply_contextual_matchup, apply_market_shrinkage
 from betting_agent.models.props_model import (
     build_referee_profiles,
     build_team_department_metrics,
@@ -346,6 +346,17 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             match_league_code=str(m["league_code"]),
             match_date=str(m["match_date"]),
         )
+        ref_name = str(m.get("referee") or "").strip()
+        ref_prof = ref_profiles_map.get(ref_name) if ref_name else None
+        h_metrics = team_metrics_map.get(str(m["home_team"]))
+        a_metrics = team_metrics_map.get(str(m["away_team"]))
+        raw_pred = apply_contextual_matchup(
+            raw_pred,
+            home_metrics=h_metrics,
+            away_metrics=a_metrics,
+            referee_profile=ref_prof,
+            rho=predictor.dc.rho,
+        )
         if residual_model is not None and residual_model.is_fitted:
             if cfg.residual_ml.enabled:
                 raw_pred = residual_model.adjust_prediction(
@@ -388,14 +399,12 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         }
         matches_summary.append(match_sum)
 
-        ref_name = str(m.get("referee") or "").strip()
-        ref_prof = ref_profiles_map.get(ref_name) if ref_name else None
         h_players = players_by_team.get(str(m["home_team"]), [])
         a_players = players_by_team.get(str(m["away_team"]), [])
         props_out = generate_match_props_and_profile(
             match_row=m,
-            home_metrics=team_metrics_map.get(str(m["home_team"])),
-            away_metrics=team_metrics_map.get(str(m["away_team"])),
+            home_metrics=h_metrics,
+            away_metrics=a_metrics,
             home_players=h_players,
             away_players=a_players,
             referee_profile=ref_prof,
@@ -405,6 +414,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                 "p2": match_sum["prob_2"],
                 "po25": match_sum["prob_over25"],
             },
+            expected_home_goals=pred.expected_home_goals,
+            expected_away_goals=pred.expected_away_goals,
         )
         for sig in props_out["signals"]:
             sig["kickoff_time"] = ko_str

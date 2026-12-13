@@ -30,6 +30,137 @@ def _poisson_pmf(k: int, lam: float) -> float:
     return math.exp(-lam + k * math.log(lam) - math.lgamma(k + 1))
 
 
+def compute_bivariate_markets(
+    lam: float,
+    mu: float,
+    rho: float = -0.08,
+    max_goals: int = 8,
+) -> dict[str, float]:
+    """Integrate the bivariate Dixon-Coles matrix to derive coherent market probabilities."""
+    p_home = 0.0
+    p_draw = 0.0
+    p_away = 0.0
+    p_over15 = 0.0
+    p_over25 = 0.0
+    p_under35 = 0.0
+    p_btts = 0.0
+    p_mg_1_3 = 0.0
+    p_mg_1_4 = 0.0
+    p_mg_1_5 = 0.0
+    p_mg_2_3 = 0.0
+    p_mg_2_4 = 0.0
+    p_mg_2_5 = 0.0
+    p_combo_1x_u35 = 0.0
+    p_combo_x2_u35 = 0.0
+    p_combo_1x_o15 = 0.0
+    p_combo_x2_o15 = 0.0
+    p_combo_1_o15 = 0.0
+    p_combo_2_o15 = 0.0
+    total_mass = 0.0
+
+    for hg in range(max_goals + 1):
+        px = _poisson_pmf(hg, lam)
+        for ag in range(max_goals + 1):
+            py = _poisson_pmf(ag, mu)
+            p = px * py * _tau(hg, ag, lam, mu, rho)
+            total_mass += p
+            if hg > ag:
+                p_home += p
+            elif hg == ag:
+                p_draw += p
+            else:
+                p_away += p
+
+            tot = hg + ag
+            if tot > 1:
+                p_over15 += p
+            if tot > 2:
+                p_over25 += p
+            if tot < 4:
+                p_under35 += p
+            if hg > 0 and ag > 0:
+                p_btts += p
+            if 1 <= tot <= 3:
+                p_mg_1_3 += p
+            if 1 <= tot <= 4:
+                p_mg_1_4 += p
+            if 1 <= tot <= 5:
+                p_mg_1_5 += p
+            if 2 <= tot <= 3:
+                p_mg_2_3 += p
+            if 2 <= tot <= 4:
+                p_mg_2_4 += p
+            if 2 <= tot <= 5:
+                p_mg_2_5 += p
+            if hg >= ag and tot <= 3:
+                p_combo_1x_u35 += p
+            if hg <= ag and tot <= 3:
+                p_combo_x2_u35 += p
+            if hg >= ag and tot >= 2:
+                p_combo_1x_o15 += p
+            if hg <= ag and tot >= 2:
+                p_combo_x2_o15 += p
+            if hg > ag and tot >= 2:
+                p_combo_1_o15 += p
+            if hg < ag and tot >= 2:
+                p_combo_2_o15 += p
+
+    inv_mass = (1.0 / total_mass) if total_mass > 0 else 1.0
+    p_home *= inv_mass
+    p_draw *= inv_mass
+    p_away *= inv_mass
+    p_over15 *= inv_mass
+    p_over25 *= inv_mass
+    p_under35 *= inv_mass
+    p_btts *= inv_mass
+    p_mg_1_3 *= inv_mass
+    p_mg_1_4 *= inv_mass
+    p_mg_1_5 *= inv_mass
+    p_mg_2_3 *= inv_mass
+    p_mg_2_4 *= inv_mass
+    p_mg_2_5 *= inv_mass
+    p_combo_1x_u35 *= inv_mass
+    p_combo_x2_u35 *= inv_mass
+    p_combo_1x_o15 *= inv_mass
+    p_combo_x2_o15 *= inv_mass
+    p_combo_1_o15 *= inv_mass
+    p_combo_2_o15 *= inv_mass
+
+    non_draw = max(1e-9, p_home + p_away)
+    return {
+        "prob_home": round(p_home, 5),
+        "prob_draw": round(p_draw, 5),
+        "prob_away": round(p_away, 5),
+        "prob_1x": round(p_home + p_draw, 5),
+        "prob_x2": round(p_draw + p_away, 5),
+        "prob_12": round(p_home + p_away, 5),
+        "prob_over15": round(p_over15, 5),
+        "prob_under15": round(max(0.0, 1.0 - p_over15), 5),
+        "prob_over25": round(p_over25, 5),
+        "prob_under25": round(max(0.0, 1.0 - p_over25), 5),
+        "prob_over35": round(max(0.0, 1.0 - p_under35), 5),
+        "prob_under35": round(p_under35, 5),
+        "prob_btts_yes": round(p_btts, 5),
+        "prob_btts_no": round(max(0.0, 1.0 - p_btts), 5),
+        "prob_dnb_home": round(p_home / non_draw, 5),
+        "prob_dnb_away": round(p_away / non_draw, 5),
+        "prob_ah_home_m025": round(p_home + 0.5 * p_draw, 5),
+        "prob_ah_away_p05": round(p_away + p_draw, 5),
+        "prob_multigol_1_3": round(p_mg_1_3, 5),
+        "prob_multigol_1_4": round(p_mg_1_4, 5),
+        "prob_multigol_1_5": round(p_mg_1_5, 5),
+        "prob_multigol_2_3": round(p_mg_2_3, 5),
+        "prob_multigol_2_4": round(p_mg_2_4, 5),
+        "prob_multigol_2_5": round(p_mg_2_5, 5),
+        "prob_combo_1x_u35": round(p_combo_1x_u35, 5),
+        "prob_combo_x2_u35": round(p_combo_x2_u35, 5),
+        "prob_combo_1x_o15": round(p_combo_1x_o15, 5),
+        "prob_combo_x2_o15": round(p_combo_x2_o15, 5),
+        "prob_combo_1_o15": round(p_combo_1_o15, 5),
+        "prob_combo_2_o15": round(p_combo_2_o15, 5),
+    }
+
+
 @dataclass
 class DixonColesPrediction:
     expected_home_goals: float
@@ -54,6 +185,16 @@ class DixonColesPrediction:
     prob_multigol_2_4: float = 0.0
     prob_combo_1x_u35: float = 0.0
     prob_combo_1_o15: float = 0.0
+    prob_under15: float = 0.0
+    prob_over35: float = 0.0
+    prob_multigol_1_4: float = 0.0
+    prob_multigol_1_5: float = 0.0
+    prob_multigol_2_3: float = 0.0
+    prob_multigol_2_5: float = 0.0
+    prob_combo_x2_u35: float = 0.0
+    prob_combo_1x_o15: float = 0.0
+    prob_combo_x2_o15: float = 0.0
+    prob_combo_2_o15: float = 0.0
 
 
 @dataclass
@@ -250,91 +391,39 @@ class DixonColesModel:
 
         lam = math.exp(max(-2.5, min(2.5, base_log + att_h + def_a + self.home_adv)))
         mu = math.exp(max(-2.5, min(2.5, base_log + att_a + def_h)))
-
-        p_home = 0.0
-        p_draw = 0.0
-        p_away = 0.0
-        p_over15 = 0.0
-        p_over25 = 0.0
-        p_under35 = 0.0
-        p_btts = 0.0
-        p_mg_1_3 = 0.0
-        p_mg_2_4 = 0.0
-        p_combo_1x_u35 = 0.0
-        p_combo_1_o15 = 0.0
-        total_mass = 0.0
-
-        for hg in range(self.max_goals + 1):
-            px = _poisson_pmf(hg, lam)
-            for ag in range(self.max_goals + 1):
-                py = _poisson_pmf(ag, mu)
-                p = px * py * _tau(hg, ag, lam, mu, eff_rho)
-                total_mass += p
-                if hg > ag:
-                    p_home += p
-                elif hg == ag:
-                    p_draw += p
-                else:
-                    p_away += p
-
-                tot = hg + ag
-                if tot > 1:
-                    p_over15 += p
-                if tot > 2:
-                    p_over25 += p
-                if tot < 4:
-                    p_under35 += p
-                if hg > 0 and ag > 0:
-                    p_btts += p
-                if 1 <= tot <= 3:
-                    p_mg_1_3 += p
-                if 2 <= tot <= 4:
-                    p_mg_2_4 += p
-                if hg >= ag and tot <= 3:
-                    p_combo_1x_u35 += p
-                if hg > ag and tot >= 2:
-                    p_combo_1_o15 += p
-
-        if total_mass > 0:
-            p_home /= total_mass
-            p_draw /= total_mass
-            p_away /= total_mass
-            p_over15 /= total_mass
-            p_over25 /= total_mass
-            p_under35 /= total_mass
-            p_btts /= total_mass
-            p_mg_1_3 /= total_mass
-            p_mg_2_4 /= total_mass
-            p_combo_1x_u35 /= total_mass
-            p_combo_1_o15 /= total_mass
-
-        non_draw = max(1e-9, p_home + p_away)
-        p_dnb_home = p_home / non_draw
-        p_dnb_away = p_away / non_draw
-        p_ah_home_m025 = p_home + 0.5 * p_draw
-        p_ah_away_p05 = p_away + p_draw
+        grid = compute_bivariate_markets(lam, mu, rho=eff_rho, max_goals=self.max_goals)
 
         return DixonColesPrediction(
             expected_home_goals=round(lam, 4),
             expected_away_goals=round(mu, 4),
-            prob_home=round(p_home, 5),
-            prob_draw=round(p_draw, 5),
-            prob_away=round(p_away, 5),
-            prob_1x=round(p_home + p_draw, 5),
-            prob_x2=round(p_draw + p_away, 5),
-            prob_12=round(p_home + p_away, 5),
-            prob_over15=round(p_over15, 5),
-            prob_over25=round(p_over25, 5),
-            prob_under25=round(1.0 - p_over25, 5),
-            prob_under35=round(p_under35, 5),
-            prob_btts_yes=round(p_btts, 5),
-            prob_btts_no=round(1.0 - p_btts, 5),
-            prob_dnb_home=round(p_dnb_home, 5),
-            prob_dnb_away=round(p_dnb_away, 5),
-            prob_ah_home_m025=round(p_ah_home_m025, 5),
-            prob_ah_away_p05=round(p_ah_away_p05, 5),
-            prob_multigol_1_3=round(p_mg_1_3, 5),
-            prob_multigol_2_4=round(p_mg_2_4, 5),
-            prob_combo_1x_u35=round(p_combo_1x_u35, 5),
-            prob_combo_1_o15=round(p_combo_1_o15, 5),
+            prob_home=grid["prob_home"],
+            prob_draw=grid["prob_draw"],
+            prob_away=grid["prob_away"],
+            prob_1x=grid["prob_1x"],
+            prob_x2=grid["prob_x2"],
+            prob_12=grid["prob_12"],
+            prob_over15=grid["prob_over15"],
+            prob_over25=grid["prob_over25"],
+            prob_under25=grid["prob_under25"],
+            prob_under35=grid["prob_under35"],
+            prob_btts_yes=grid["prob_btts_yes"],
+            prob_btts_no=grid["prob_btts_no"],
+            prob_dnb_home=grid["prob_dnb_home"],
+            prob_dnb_away=grid["prob_dnb_away"],
+            prob_ah_home_m025=grid["prob_ah_home_m025"],
+            prob_ah_away_p05=grid["prob_ah_away_p05"],
+            prob_multigol_1_3=grid["prob_multigol_1_3"],
+            prob_multigol_2_4=grid["prob_multigol_2_4"],
+            prob_combo_1x_u35=grid["prob_combo_1x_u35"],
+            prob_combo_1_o15=grid["prob_combo_1_o15"],
+            prob_under15=grid["prob_under15"],
+            prob_over35=grid["prob_over35"],
+            prob_multigol_1_4=grid["prob_multigol_1_4"],
+            prob_multigol_1_5=grid["prob_multigol_1_5"],
+            prob_multigol_2_3=grid["prob_multigol_2_3"],
+            prob_multigol_2_5=grid["prob_multigol_2_5"],
+            prob_combo_x2_u35=grid["prob_combo_x2_u35"],
+            prob_combo_1x_o15=grid["prob_combo_1x_o15"],
+            prob_combo_x2_o15=grid["prob_combo_x2_o15"],
+            prob_combo_2_o15=grid["prob_combo_2_o15"],
         )

@@ -140,7 +140,7 @@ function shortSelection(market, selection) {
   if (m === "TOTALS") return s.replace("_", " ").replace("OVER", "Over").replace("UNDER", "Under");
   if (m === "BTTS") return s === "YES" ? "GG" : "NG";
   if (m === "MULTIGOL") return `MG ${s.replace("_", "-")}`;
-  if (m === "COMBO") return s.replace("_", "+");
+  if (m === "COMBO") return s.replace("_", "+").replace("U", "Un").replace("O", "Ov");
   return `${m} ${s}`.trim();
 }
 
@@ -568,6 +568,29 @@ function renderRadar() {
           .map(
             (u) =>
               `<div class="leg-row"><div class="leg-main"><div class="leg-teams">${escapeHtml(u.team)} (${escapeHtml(humanizeLeague(u.league))})</div><div class="leg-meta">${escapeHtml(u.note || "xG diff positivo")}</div></div><div class="leg-right"><span class="pill accent">xG</span></div></div>`
+          )
+          .join("") +
+        `</div>`
+    );
+  }
+
+  const props = state.pool?.props || {};
+  const scorers = (props.scorers || []).filter(isFutureMatch);
+  const shots = (props.shots || []).filter(isFutureMatch);
+  const cards = (props.cards || []).filter(isFutureMatch);
+
+  if (scorers.length || shots.length || cards.length) {
+    const propItems = [
+      ...scorers.slice(0, 5).map((p) => ({ ...p, _ic: "⚽" })),
+      ...shots.slice(0, 4).map((p) => ({ ...p, _ic: "🎯" })),
+      ...cards.slice(0, 4).map((p) => ({ ...p, _ic: "🟨" })),
+    ];
+    blocks.push(
+      `<div class="card"><div class="card-title">⚽ Top Marcatori &amp; Player Props (${propItems.length})</div>` +
+        propItems
+          .map(
+            (p) =>
+              `<div class="leg-row"><div class="leg-main"><div class="leg-teams">${p._ic} ${escapeHtml(p.selection)}</div><div class="leg-meta">${escapeHtml(p.match)} · ${escapeHtml(formatDateIt(p.match_date, p.kickoff_time))}</div></div><div class="leg-right"><span class="pill accent">${(Number(p.model_prob || 0) * 100).toFixed(0)}%</span><div class="leg-meta">Min ${Number(p.min_fair_odds || 1).toFixed(2)}</div></div></div>`
           )
           .join("") +
         `</div>`

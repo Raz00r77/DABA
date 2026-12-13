@@ -227,6 +227,8 @@ def generate_match_props_and_profile(
     referee_profile: dict[str, Any] | None = None,
     pred_summary: dict[str, Any] | None = None,
     is_heavy_weather: bool = False,
+    expected_home_goals: float | None = None,
+    expected_away_goals: float | None = None,
 ) -> dict[str, Any]:
     """Compute granular department dossier + Team/Player Props signals for a single upcoming match."""
     m_id = int(match_row["id"])
@@ -311,13 +313,17 @@ def generate_match_props_and_profile(
             signals.append(sig)
             break
 
-    # 3. Player Shots on Target (PLAYER_SOT) & Player Card Risk (PLAYER_CARD)
+    # 3. Player Shots on Target (PLAYER_SOT), Anytime Goalscorers (PLAYER_GOAL) & Player Card Risk (PLAYER_CARD)
     top_shooters: list[dict[str, Any]] = []
+    top_scorers: list[dict[str, Any]] = []
     card_risks: list[dict[str, Any]] = []
 
-    for team_name, players, opp_metrics in (
-        (ht, home_players or [], am),
-        (at, away_players or [], hm),
+    exp_h_goals = float(expected_home_goals) if expected_home_goals is not None else max(0.7, 1.35 * (float(hm["attack_rating"]) / 50.0) * (50.0 / max(25.0, float(am["defense_rating"]))))
+    exp_a_goals = float(expected_away_goals) if expected_away_goals is not None else max(0.6, 1.15 * (float(am["attack_rating"]) / 50.0) * (50.0 / max(25.0, float(hm["defense_rating"]))))
+
+    for team_name, players, opp_metrics, team_xg_exp in (
+        (ht, home_players or [], am, exp_h_goals),
+        (at, away_players or [], hm, exp_a_goals),
     ):
         opp_sot_factor = max(0.75, min(1.35, float(opp_metrics["sot_against_90"]) / 4.2))
         opp_foul_factor = max(0.80, min(1.30, float(opp_metrics["fouls_for_90"]) / 12.0))
@@ -358,6 +364,46 @@ def generate_match_props_and_profile(
                         "model_prob": round(prob_sot, 4),
                         "min_fair_odds": fair_odds,
                         "rationale": f"{p['player_name']} viaggia a {float(p['sot_per90']):.2f} SoT/90' contro difesa da {float(opp_metrics['sot_against_90']):.1f} tiri concessi.",
+                    }
+                )
+
+        # Candidates for anytime goalscorer (PLAYER_GOAL) from Understat xg_per90
+        scorer_cands = [
+            p for p in players
+            if int(p.get("minutes_played") or 0) >= 270 and float(p.get("xg_per90") or 0.0) >= 0.18
+        ]
+        scorer_cands.sort(key=lambda p: float(p.get("xg_per90") or 0.0), reverse=True)
+        team_goal_mult = max(0.65, min(1.65, team_xg_exp / 1.35))
+        for p in scorer_cands[:2]:
+            is_starter = int(p.get("is_regular_starter") or 0) == 1 or int(p.get("minutes_played") or 0) >= 540
+            starter_factor = 0.88 if is_starter else 0.74
+            lam_goal = float(p["xg_per90"]) * starter_factor * team_goal_mult * weather_mult
+            prob_goal = max(0.0, min(0.80, 1.0 - math.exp(-lam_goal)))
+            fair_goal_odds = min_fair_odds_for_prob(prob_goal, edge_buffer=0.05)
+            g_entry = {
+                "player": str(p["player_name"]),
+                "team": team_name,
+                "xg_per90": round(float(p["xg_per90"]), 2),
+                "expected_goals": round(lam_goal, 2),
+                "prob": round(prob_goal, 4),
+                "min_fair_odds": fair_goal_odds,
+            }
+            top_scorers.append(g_entry)
+            if prob_goal >= 0.28:
+                signals.append(
+                    {
+                        "match_id": m_id,
+                        "league": lg,
+                        "match_date": m_date,
+                        "match": match_lbl,
+                        "prop_type": "PLAYER_GOAL",
+                        "subject_name": str(p["player_name"]),
+                        "line": 0.5,
+                        "selection": f"{p['player_name']} ({team_name}): Marcatore Sì (90')",
+                        "expected_mean": round(lam_goal, 2),
+                        "model_prob": round(prob_goal, 4),
+                        "min_fair_odds": fair_goal_odds,
+                        "rationale": f"{p['player_name']} viaggia a {float(p['xg_per90']):.2f} xG/90' (xG squadra attesi {team_xg_exp:.2f}).",
                     }
                 )
 
@@ -441,6 +487,7 @@ def generate_match_props_and_profile(
         },
         "team_props": team_props_summary,
         "top_shooters": sorted(top_shooters, key=lambda x: x["prob"], reverse=True)[:4],
+        "top_scorers": sorted(top_scorers, key=lambda x: x["prob"], reverse=True)[:4],
         "card_risks": sorted(card_risks, key=lambda x: x["prob"], reverse=True)[:4],
     }
 
