@@ -68,8 +68,8 @@ meta_allocation:
   pos_clv_stake_boost: 1.15
 
 graph_tensor:                        # v3.0 Spectral Graph + Vector Space R^5 + CP-3 Tensor (residui log-xG)
-  enabled: false                     # LIVE solo dopo verdict v3.0 = PASS nel Real Backtest su Neon
-  shadow_mode: true                  # Calcola e logga i delta senza toccare probabilita'/stake
+  enabled: true                      # LIVE: verdict v3.0 = PASS nel Real Backtest su Neon (2026-12-13)
+  shadow_mode: false
   graph_weight: 0.45                 # HodgeRank + HITS sul grafo di dominanza
   vector_weight: 0.35                # Kernel Mahalanobis su avversari tatticamente simili
   tensor_weight: 0.20                # Interazioni di stile low-rank (attaccante x difensore x contesto)
