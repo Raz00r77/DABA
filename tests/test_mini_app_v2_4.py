@@ -95,6 +95,70 @@ class TestMiniAppV24(unittest.TestCase):
         self.assertIsNone(res["tampered"])
         self.assertIsNone(res["expired"])
 
+    def test_kronos_kv_auth_and_direct_link_hooks(self) -> None:
+        index_html = (APP_DIR / "index.html").read_text(encoding="utf-8")
+        styles_css = (APP_DIR / "styles.css").read_text(encoding="utf-8")
+        app_js = (APP_DIR / "app.js").read_text(encoding="utf-8")
+        worker_src = WORKER_JS.read_text(encoding="utf-8")
+
+        self.assertIn("securityGate", index_html)
+        self.assertIn("KRONOS // SECURITY GATE", index_html)
+        self.assertIn("RUNNER-01", index_html)
+        self.assertIn(".security-gate", styles_css)
+        self.assertIn("/api/auth/status", app_js)
+        self.assertIn("/api/auth/unlock", app_js)
+        self.assertIn("start_param", app_js)
+        self.assertIn("KRONOS_AUTH_KV", worker_src)
+        self.assertIn("BOT_ACCESS_PASSWORD", worker_src)
+        self.assertIn("MINIAPP_DIRECT_URL", worker_src)
+        self.assertIn("/unlock", worker_src)
+
+        start = worker_src.index("const DEFAULT_MINI_APP_URL")
+        end = worker_src.index("function escapeHtml(")
+        helpers_src = worker_src[start:end]
+
+        node_script = helpers_src + r"""
+(async () => {
+  const store = new Map();
+  const kv = {
+    async get(k, opts) {
+      const v = store.get(k);
+      if (v === undefined) return null;
+      return opts && opts.type === "json" ? JSON.parse(v) : v;
+    },
+    async put(k, v) { store.set(k, v); },
+  };
+  const env = {
+    BOT_ACCESS_PASSWORD: "neural",
+    KRONOS_AUTH_KV: kv,
+    MINIAPP_DIRECT_URL: "https://t.me/KronosRunner01Bot/app",
+    ALLOWED_CHAT_IDS: "-100999888",
+  };
+  const before = await isUserAuthorized(env, 4242);
+  await authorizeUserInKv(env, 4242, "bot");
+  const after = await isUserAuthorized(env, 4242);
+  const badPwd = constantTimeEqual("wrong", env.BOT_ACCESS_PASSWORD);
+  const goodPwd = constantTimeEqual("neural", env.BOT_ACCESS_PASSWORD);
+  const grpBtn = getMiniAppButton(false, env);
+  const prvBtn = getMiniAppButton(true, env);
+  console.log(JSON.stringify({ before, after, badPwd, goodPwd, grpBtn, prvBtn }));
+})();
+"""
+        proc = subprocess.run(
+            ["node", "-e", node_script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        res = json.loads(proc.stdout.strip())
+        self.assertFalse(res["before"]["authorized"])
+        self.assertTrue(res["after"]["authorized"])
+        self.assertFalse(res["badPwd"])
+        self.assertTrue(res["goodPwd"])
+        self.assertEqual(res["grpBtn"]["url"], "https://t.me/KronosRunner01Bot/app")
+        self.assertIn("web_app", res["prvBtn"])
+
 
 if __name__ == "__main__":
     unittest.main()

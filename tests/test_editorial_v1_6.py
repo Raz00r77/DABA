@@ -12,7 +12,7 @@ from betting_agent.telegram_pub.formatter import (
 class TestEditorialV16(unittest.TestCase):
     def test_pinned_welcome_message(self):
         msg = format_pinned_welcome_message("https://raz00r77.github.io/DABA/")
-        self.assertIn("BENVENUTI IN DEEP ANALYSIS BETTING", msg)
+        self.assertIn("KRONOS // BETTING SYNDICATE — RUNNER-01", msg)
         self.assertIn("1u = 1%", msg)
         self.assertIn("Quota Min. ADM", msg)
         self.assertIn("/schedina", msg)

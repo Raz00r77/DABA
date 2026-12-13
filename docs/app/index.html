@@ -4,15 +4,41 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#05070e" />
-  <title>DABA — Bet Tracker &amp; Slip Builder</title>
+  <title>RUNNER-01 — KRONOS // Betting Terminal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./styles.css?v=3" />
-  <script defer src="./app.js?v=3"></script>
+  <link rel="stylesheet" href="./styles.css?v=4" />
+  <script defer src="./app.js?v=4"></script>
 </head>
 <body>
+  <!-- KRONOS // SECURITY GATE OVERLAY (KV Password Auth) -->
+  <div class="security-gate hidden" id="securityGate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+    <div class="gate-card">
+      <div class="gate-badge">🔒 KRONOS // SECURITY GATE</div>
+      <h1 class="gate-title" id="gateTitle">RUNNER-01 TERMINAL</h1>
+      <p class="gate-subtitle" id="gateSubtitle">ENTER PASSCODE TO AUTHORIZE SESSION</p>
+      <form id="gateForm" class="gate-form" autocomplete="off">
+        <input
+          type="password"
+          id="gatePasswordInput"
+          class="gate-input"
+          placeholder="Inserisci codice di sicurezza..."
+          autocomplete="current-password"
+          required
+        />
+        <button type="submit" class="btn-primary gate-submit" id="btnGateUnlock">
+          ⚡ SBLOCCA TERMINALE
+        </button>
+      </form>
+      <div class="gate-error hidden" id="gateError"></div>
+      <div class="gate-hint">
+        Lo sblocco è valido una tantum su Bot (<code>/unlock</code>) e Mini App.
+      </div>
+    </div>
+  </div>
+
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
@@ -24,7 +50,7 @@
           </svg>
         </span>
         <div>
-          <div class="brand-title">DABA <span>QUANT</span></div>
+          <div class="brand-title">RUNNER-01 <span>QUANT</span></div>
           <div class="user-pill" id="userStatus">Caricamento...</div>
         </div>
       </div>

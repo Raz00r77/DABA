@@ -203,11 +203,11 @@ def format_monthly_audit_message(
 
 def format_pinned_welcome_message(dashboard_url: str) -> str:
     return (
-        "📌 <b>BENVENUTI IN DEEP ANALYSIS BETTING</b>\n"
-        "<i>Analisi quantitative + AI su Serie A, Serie B, Premier, Bundesliga &amp; Coppe Europee</i>\n\n"
-        "1️⃣ <b>Unità (1u = 1%)</b>: ogni giocata indica lo stake in unità (su base 100u) per proteggere il bankroll.\n"
-        "2️⃣ <b>Quota Min. ADM</b>: è la quota minima accettabile sul tuo bookmaker (SNAI, Sisal, Bet365, ecc.) per mantenere vantaggio statistico (+EV).\n"
-        "3️⃣ <b>Bot Interattivo</b>: usa nel gruppo <code>/schedina</code>, <code>/settimana</code>, <code>/radar</code> e <code>/help</code>.\n\n"
+        "📌 <b>BENVENUTI IN KRONOS // BETTING SYNDICATE — RUNNER-01</b>\n"
+        "<i>Analisi quantitative + AI su 10 Campionati Europei &amp; Coppe (UCL/UEL)</i>\n\n"
+        "1️⃣ <b>Accesso Sicuro</b>: sblocca il terminale una tantum con <code>/unlock &lt;password&gt;</code>.\n"
+        "2️⃣ <b>Unità (1u = 1%) &amp; Quota Min. ADM</b>: ogni giocata indica stake e quota minima per mantenere vantaggio statistico (+EV).\n"
+        "3️⃣ <b>Terminale &amp; Comandi</b>: usa <code>/app</code> per la Mini App visuale, oppure <code>/schedina</code>, <code>/mieschedine</code>, <code>/radar</code> e <code>/help</code>.\n\n"
         f"📊 <b>Statistiche &amp; Storico Live:</b> {html.escape(dashboard_url)}\n"
         + DEFAULT_DISCLAIMER
     )

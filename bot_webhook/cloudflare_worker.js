@@ -14,13 +14,85 @@ const DISCLAIMER =
 const DEFAULT_MINI_APP_URL = "https://raz00r77.github.io/DABA/app/";
 const DEFAULT_BOT_USERNAME = "deepanalysisbetting_bot";
 
-function getMiniAppButton(isPrivate, env, label = "📱 Apri Mini App") {
+function getMiniAppButton(isPrivate, env, label = "⚡ Apri Terminale RUNNER-01") {
   const appUrl = env.MINI_APP_URL || DEFAULT_MINI_APP_URL;
+  if (isPrivate) {
+    return { text: label, web_app: { url: appUrl } };
+  }
+  const directUrl = String(env.MINIAPP_DIRECT_URL || "").trim();
+  if (directUrl) {
+    return { text: label, url: directUrl };
+  }
   const botUser = env.BOT_USERNAME || DEFAULT_BOT_USERNAME;
-  return isPrivate
-    ? { text: label, web_app: { url: appUrl } }
-    : { text: label, url: `https://t.me/${botUser}?start=app` };
+  return { text: label, url: `https://t.me/${botUser}?start=app` };
 }
+
+function constantTimeEqual(a, b) {
+  const sa = String(a ?? "");
+  const sb = String(b ?? "");
+  const maxLen = Math.max(sa.length, sb.length);
+  let diff = sa.length ^ sb.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+function isUserWhitelistedById(userId, env) {
+  if (!userId) return false;
+  const uid = String(userId).trim();
+  const pools = [env.ADMIN_USER_IDS, env.ALLOWED_CHAT_IDS]
+    .map((v) => String(v || "").trim())
+    .filter(Boolean)
+    .join(",");
+  if (!pools) return false;
+  const ids = pools.split(",").map((s) => s.trim()).filter(Boolean);
+  return ids.includes(uid);
+}
+
+async function isUserAuthorized(env, userId) {
+  const expectedPwd = String(env.BOT_ACCESS_PASSWORD || "").trim();
+  if (!expectedPwd) {
+    return { authorized: true, reason: "open", passwordRequired: false };
+  }
+  if (!userId) {
+    return { authorized: false, reason: "missing_user", passwordRequired: true };
+  }
+  if (isUserWhitelistedById(userId, env)) {
+    return { authorized: true, reason: "whitelist", passwordRequired: true };
+  }
+  if (env.KRONOS_AUTH_KV && typeof env.KRONOS_AUTH_KV.get === "function") {
+    try {
+      const rec = await env.KRONOS_AUTH_KV.get(`auth_user:${userId}`, { type: "json" });
+      if (rec && rec.authorized === true) {
+        return {
+          authorized: true,
+          reason: "kv",
+          unlocked_at: rec.unlocked_at || null,
+          passwordRequired: true,
+        };
+      }
+    } catch {}
+  }
+  return { authorized: false, reason: "locked", passwordRequired: true };
+}
+
+async function authorizeUserInKv(env, userId, source = "bot") {
+  if (!userId) return false;
+  if (!env.KRONOS_AUTH_KV || typeof env.KRONOS_AUTH_KV.put !== "function") {
+    return false;
+  }
+  const payload = {
+    authorized: true,
+    unlocked_at: new Date().toISOString(),
+    source,
+  };
+  await env.KRONOS_AUTH_KV.put(`auth_user:${userId}`, JSON.stringify(payload));
+  return true;
+}
+
+const ACCESS_DENIED_MSG =
+  "🔒 <b>ACCESSO NEGATO</b> — Inserisci il codice di sicurezza con <code>/unlock &lt;password&gt;</code> per attivare <b>RUNNER-01</b>.";
 
 function escapeHtml(val) {
   return String(val ?? "")
@@ -1577,7 +1649,7 @@ function formatMatchDossierTab(pool, matchId, tab = "ov", profKey = "conservativ
 
 function formatHelp(savedStake) {
   return (
-    "⚽ <b>GUIDA COMPLETA — Deep Analysis Betting Bot</b>\n" +
+    "⚡ <b>GUIDA COMPLETA — RUNNER-01 · KRONOS // BETTING SYNDICATE</b>\n" +
     "<i>10 Campionati (Serie A, Serie B, Premier, Championship, Bundesliga, La Liga, Ligue 1, Eredivisie, Liga Portugal, Pro League) + Champions &amp; Europa League</i>\n\n" +
     "━━━━━━━━━━━━━━━━━━━━\n" +
     "🎟 <b>1. GENERARE SCHEDINE (1-Click)</b>\n" +
@@ -1597,7 +1669,8 @@ function formatHelp(savedStake) {
     "• 🔥 <b>Aggressivo</b>: <code>/schedina aggressivo</code> (quota 2.00–3.50 · EV ≥ +2.5% · 1–4 leg)\n" +
     "• 💣 <b>Bomba</b>: <code>/schedina bomba</code> (quota 3.00–5.00 · EV ≥ +3.5% · solo leghe calibrate)\n\n" +
     "📌 <b>3. BET TRACKER &amp; ALTRI COMANDI UTILI</b>\n" +
-    "• <code>/app</code> — <b>Mini App Interattiva</b>: costruttore schedine visuale, tracker live, bilancio KPI e Radar.\n" +
+    "• <code>/app</code> — <b>Terminale RUNNER-01 (Mini App)</b>: costruttore schedine visuale, tracker live, bilancio KPI e Radar.\n" +
+    "• <code>/unlock &lt;password&gt;</code> — Sblocca l'accesso al terminale RUNNER-01 (valido su Bot e Mini App).\n" +
     "• <code>/mieschedine</code> — <b>Bet Tracker personale</b>: schedine aperte, chiuse, KPI (Win Rate, Netto €, ROI%) e dettaglio evento per evento. Premi <b>📌 Salva</b> sotto ogni schedina per ricevere la notifica automatica nel gruppo all'esito!\n" +
     "• <code>/bilancio</code> — Riepilogo rendimento personale suddiviso per profilo.\n" +
     "• <code>/match Milan conservativo</code> — <b>Miglior giocata per singola partita</b> secondo i cut del profilo (o <code>/match Milan</code> per reparti, tiratori e arbitro).\n" +
@@ -1771,7 +1844,7 @@ async function answerAskQuery(question, userId, env, weeklyUrl, ragUrl, statsUrl
   };
 
   const prompt =
-    "Sei l'assistente quantitativo di Deep Analysis Betting. Rispondi in italiano chiaro (MAX 380 caratteri) " +
+    "Sei RUNNER-01, l'assistente quantitativo di KRONOS // BETTING SYNDICATE. Rispondi in italiano chiaro (MAX 380 caratteri) " +
     "basandoti ESCLUSIVAMENTE sui dati JSON forniti sotto. Se un dato non è presente nel JSON, dillo chiaramente senza inventare.\n\n" +
     `DOMANDA: ${question}\n` +
     `DATI: ${JSON.stringify(contextObj)}`;
@@ -1922,20 +1995,95 @@ async function handleMiniAppApi(request, url, env) {
     return new Response(null, { status: 204, headers: corsHeaders(origin) });
   }
 
-  const initDataRaw = request.headers.get("X-Telegram-Init-Data") || "";
+  const path = url.pathname;
+  let bodyCache = null;
+  const readJsonBody = async () => {
+    if (bodyCache === null) {
+      bodyCache = await request.json().catch(() => ({}));
+    }
+    return bodyCache;
+  };
+
+  let initDataRaw = request.headers.get("X-Telegram-Init-Data") || "";
+  if (!initDataRaw && request.method === "POST") {
+    const b = await readJsonBody();
+    if (b && typeof b.initData === "string") {
+      initDataRaw = b.initData;
+    }
+  }
+
   const auth = await verifyTelegramInitData(initDataRaw, env.TELEGRAM_BOT_TOKEN);
   if (!auth) {
     return jsonResponse(
-      { ok: false, error: "Sessione Telegram non valida o scaduta. Riapri la Mini App da Telegram." },
+      { ok: false, authorized: false, error: "Sessione Telegram non valida o scaduta. Riapri la Mini App da Telegram." },
       401,
       origin
     );
   }
 
   const userId = auth.user.id;
-  const path = url.pathname;
 
   try {
+    // ── Auth Gate Endpoints (Cloudflare KV) ──────────────────────────────────
+    if (request.method === "POST" && path === "/api/auth/status") {
+      const st = await isUserAuthorized(env, userId);
+      return jsonResponse(
+        {
+          ok: true,
+          authorized: Boolean(st.authorized),
+          passwordRequired: Boolean(st.passwordRequired),
+          reason: st.reason || null,
+          user: {
+            id: userId,
+            username: auth.user.username || "",
+            displayName: auth.displayName,
+          },
+        },
+        200,
+        origin
+      );
+    }
+
+    if (request.method === "POST" && path === "/api/auth/unlock") {
+      const body = await readJsonBody();
+      const expectedPwd = String(env.BOT_ACCESS_PASSWORD || "").trim();
+      if (!expectedPwd) {
+        return jsonResponse({ ok: true, authorized: true }, 200, origin);
+      }
+      const provided = String(body.password || "").trim();
+      if (!provided || !constantTimeEqual(provided, expectedPwd)) {
+        return jsonResponse(
+          { ok: false, authorized: false, error: "Codice di sicurezza non valido." },
+          403,
+          origin
+        );
+      }
+      const saved = await authorizeUserInKv(env, userId, "miniapp");
+      if (!saved && !isUserWhitelistedById(userId, env)) {
+        return jsonResponse(
+          { ok: false, authorized: false, error: "Archivio KRONOS_AUTH_KV non collegato sul Worker." },
+          500,
+          origin
+        );
+      }
+      return jsonResponse({ ok: true, authorized: true }, 200, origin);
+    }
+
+    // ── Enforce KV Authorization on all /api/me/* endpoints ──────────────────
+    const authState = await isUserAuthorized(env, userId);
+    if (!authState.authorized) {
+      return jsonResponse(
+        {
+          ok: false,
+          authorized: false,
+          locked: true,
+          error: "ACCESSO NEGATO — Inserisci il codice di sicurezza per attivare RUNNER-01.",
+        },
+        403,
+        origin
+      );
+    }
+
     if (request.method === "GET" && path === "/api/me/bootstrap") {
       await ensureUserSlipsSchema(env);
       const [defaultStake, kpi, slipsRes] = await Promise.all([
@@ -1996,7 +2144,7 @@ async function handleMiniAppApi(request, url, env) {
     }
 
     if (request.method === "POST" && path === "/api/me/budget") {
-      const body = await request.json().catch(() => ({}));
+      const body = await readJsonBody();
       const val = parseFloat(String(body.stakeEur ?? "").replace(",", "."));
       if (isNaN(val) || val < 0.5 || val > 50000) {
         return jsonResponse({ ok: false, error: "Importo non valido (0.50€ – 50.000€)." }, 400, origin);
@@ -2015,7 +2163,7 @@ async function handleMiniAppApi(request, url, env) {
     }
 
     if (request.method === "POST" && path === "/api/me/slips") {
-      const body = await request.json().catch(() => ({}));
+      const body = await readJsonBody();
       const rawLegs = Array.isArray(body.legs) ? body.legs : [];
       if (!rawLegs.length || rawLegs.length > 20) {
         return jsonResponse({ ok: false, error: "Seleziona tra 1 e 20 eventi validi." }, 400, origin);
@@ -2067,7 +2215,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Deep Analysis Betting Group Bot Webhook OK", { status: 200 });
+      return new Response("RUNNER-01 // KRONOS Betting Syndicate Webhook OK", { status: 200 });
     }
 
     // Security #1: Verify Telegram Webhook Secret Token header
@@ -2094,6 +2242,15 @@ export default {
       const chatId = cq.message?.chat?.id;
       const msgId = cq.message?.message_id;
       const cqUserId = cq.from?.id;
+      const cqAuth = await isUserAuthorized(env, cqUserId);
+      if (!cqAuth.authorized) {
+        await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "🔒 ACCESSO NEGATO — Usa /unlock <password> per attivare RUNNER-01.",
+          show_alert: true,
+        });
+        return new Response("OK", { status: 200 });
+      }
       const cqDisplayName = cq.from?.username
         ? `@${cq.from.username}`
         : [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || "Utente";
@@ -2381,14 +2538,41 @@ export default {
     const miniBtn = getMiniAppButton(isPrivate, env);
 
     try {
-      if (cmd === "/app" || (cmd === "/start" && (args[0] || "").toLowerCase() === "app")) {
-        reply =
-          "📱 <b>DABA Mini App</b>\n" +
-          "Costruttore schedine visuale (Mix &amp; 4 Profili), Bet Tracker live, KPI e Radar interattivo.";
-        replyMarkup = {
-          inline_keyboard: [[getMiniAppButton(isPrivate, env, "🚀 Avvia DABA Mini App")]],
-        };
-      } else if (cmd === "/start" || cmd === "/help") {
+      // Security #3: Password unlock via Cloudflare KV (KRONOS_AUTH_KV)
+      if (cmd === "/unlock" || cmd === "/auth") {
+        const expectedPwd = String(env.BOT_ACCESS_PASSWORD || "").trim();
+        const providedPwd = args.join(" ").trim();
+        if (!expectedPwd) {
+          reply = "🔓 <b>RUNNER-01</b> è già in modalità accesso aperto (nessuna password richiesta).";
+          replyMarkup = { inline_keyboard: [[miniBtn]] };
+        } else if (!providedPwd || !constantTimeEqual(providedPwd, expectedPwd)) {
+          reply =
+            "🔒 <b>CODICE ERRATO</b> — Inserisci il codice di sicurezza corretto con <code>/unlock &lt;password&gt;</code> per attivare <b>RUNNER-01</b>.";
+        } else {
+          const saved = await authorizeUserInKv(env, userId, "bot");
+          if (saved || isUserWhitelistedById(userId, env)) {
+            reply =
+              "🔓 <b>ACCESSO AUTORIZZATO — RUNNER-01 ATTIVO</b>\n" +
+              "<i>Profilo verificato su KRONOS // SECURITY GATE. Lo sblocco è valido sia sul Bot sia sulla Mini App.</i>\n\n" +
+              "Usa <code>/schedina</code>, <code>/help</code> oppure apri direttamente il terminale qui sotto.";
+            replyMarkup = { inline_keyboard: [[miniBtn]] };
+          } else {
+            reply =
+              "⚠️ Password corretta, ma il namespace Cloudflare KV <code>KRONOS_AUTH_KV</code> non è ancora collegato al Worker.";
+          }
+        }
+      } else {
+        const userAuth = await isUserAuthorized(env, userId);
+        if (!userAuth.authorized) {
+          reply = ACCESS_DENIED_MSG;
+        } else if (cmd === "/app" || (cmd === "/start" && (args[0] || "").toLowerCase() === "app")) {
+          reply =
+            "⚡ <b>TERMINALE RUNNER-01 — KRONOS // BETTING SYNDICATE</b>\n" +
+            "Costruttore schedine visuale (Mix &amp; 4 Profili), Bet Tracker live, KPI e Radar interattivo.";
+          replyMarkup = {
+            inline_keyboard: [[getMiniAppButton(isPrivate, env, "⚡ Apri Terminale RUNNER-01")]],
+          };
+        } else if (cmd === "/start" || cmd === "/help") {
         const saved = await getUserDefaultStake(env, userId, 5);
         reply = formatHelp(saved);
         replyMarkup = {
@@ -2673,6 +2857,7 @@ export default {
           `• 💎 Jackpot 12 leg (0.1u) = <b>${(amount * 0.001).toFixed(2)} €</b>`;
       } else {
         return new Response("OK", { status: 200 });
+      }
       }
     } catch {
       reply =

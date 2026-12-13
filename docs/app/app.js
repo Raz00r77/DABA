@@ -30,6 +30,8 @@ const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : 
 
 const state = {
   initData: tg && tg.initData ? tg.initData : "",
+  startParam: tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param ? String(tg.initDataUnsafe.start_param) : "",
+  authorized: false,
   activeTab: "builder",
   builderMode: "mix", // "mix" | "profilo"
   mixPreset: "smart",
@@ -811,6 +813,118 @@ function bindEvents() {
   document.getElementById("btnRefresh").addEventListener("click", () => loadAllData(true));
 }
 
+function showSecurityGate(subtitle = "ENTER PASSCODE TO AUTHORIZE SESSION", errorMsg = "", disableForm = false) {
+  const gate = document.getElementById("securityGate");
+  const sub = document.getElementById("gateSubtitle");
+  const err = document.getElementById("gateError");
+  const form = document.getElementById("gateForm");
+  if (!gate) return;
+  gate.classList.remove("hidden");
+  if (sub) sub.textContent = subtitle;
+  if (err) {
+    if (errorMsg) {
+      err.textContent = errorMsg;
+      err.classList.remove("hidden");
+    } else {
+      err.textContent = "";
+      err.classList.add("hidden");
+    }
+  }
+  if (form) form.classList.toggle("hidden", Boolean(disableForm));
+}
+
+function hideSecurityGate() {
+  const gate = document.getElementById("securityGate");
+  if (gate) gate.classList.add("hidden");
+}
+
+function applyStartParam() {
+  const sp = String(state.startParam || "").trim().toLowerCase();
+  if (!sp) return;
+  if (["builder", "slips", "kpi", "radar"].includes(sp)) {
+    switchTab(sp);
+    return;
+  }
+  if (sp.startsWith("profilo_")) {
+    const prof = sp.replace("profilo_", "");
+    if (["conservativo", "equilibrato", "aggressivo", "bomba"].includes(prof)) {
+      state.builderMode = "profilo";
+      state.strictProfile = prof;
+      document.querySelectorAll("[data-bmode]").forEach((b) => b.classList.toggle("active", b.dataset.bmode === "profilo"));
+      document.querySelectorAll("[data-profile]").forEach((b) => b.classList.toggle("active", b.dataset.profile === prof));
+      switchTab("builder");
+    }
+  }
+}
+
+async function checkAuthAndBoot() {
+  if (!state.initData) {
+    // Browser preview outside Telegram: keep local preview usable, show banner
+    hideSecurityGate();
+    await loadAllData(false);
+    return;
+  }
+
+  showSecurityGate("VERIFYING KRONOS // KV CLEARANCE...", "", true);
+  try {
+    const res = await apiFetch("/api/auth/status", {
+      method: "POST",
+      body: JSON.stringify({ initData: state.initData }),
+    });
+    if (res.authorized) {
+      state.authorized = true;
+      hideSecurityGate();
+      await loadAllData(false);
+      applyStartParam();
+    } else {
+      state.authorized = false;
+      showSecurityGate("ENTER PASSCODE TO AUTHORIZE SESSION", "", false);
+      const inp = document.getElementById("gatePasswordInput");
+      if (inp) inp.focus();
+    }
+  } catch (err) {
+    showSecurityGate("SESSIONE TELEGRAM NON VALIDA", err.message || "Riapri la Mini App da Telegram.", true);
+  }
+}
+
+async function handleGateUnlockSubmit(e) {
+  e.preventDefault();
+  const inp = document.getElementById("gatePasswordInput");
+  const btn = document.getElementById("btnGateUnlock");
+  const pwd = (inp ? inp.value : "").trim();
+  if (!pwd) return;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ VERIFICA IN CORSO...";
+  }
+  try {
+    const res = await apiFetch("/api/auth/unlock", {
+      method: "POST",
+      body: JSON.stringify({ initData: state.initData, password: pwd }),
+    });
+    if (res.authorized) {
+      state.authorized = true;
+      if (inp) inp.value = "";
+      hideSecurityGate();
+      haptic("medium");
+      showToast("🔓 Accesso autorizzato — RUNNER-01 attivo!");
+      await loadAllData(false);
+      applyStartParam();
+    } else {
+      showSecurityGate("ENTER PASSCODE TO AUTHORIZE SESSION", res.error || "Codice di sicurezza errato.", false);
+    }
+  } catch (err) {
+    haptic("heavy");
+    showSecurityGate("ENTER PASSCODE TO AUTHORIZE SESSION", err.message || "Codice di sicurezza non valido.", false);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "⚡ SBLOCCA TERMINALE";
+    }
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   if (tg) {
     try {
@@ -821,5 +935,9 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch {}
   }
   bindEvents();
-  loadAllData(false);
+  const gateForm = document.getElementById("gateForm");
+  if (gateForm) {
+    gateForm.addEventListener("submit", handleGateUnlockSubmit);
+  }
+  checkAuthAndBoot();
 });

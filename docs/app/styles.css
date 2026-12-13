@@ -869,3 +869,122 @@ body {
   background: #2b0e18;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
 }
+
+
+/* ── KRONOS // SECURITY GATE LOCKSCREEN ──────────────────────────────────── */
+.security-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background:
+    radial-gradient(circle at 50% 20%, rgba(0, 229, 255, 0.14), transparent 55%),
+    rgba(3, 6, 14, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.security-gate.hidden {
+  display: none;
+}
+
+.gate-card {
+  width: 100%;
+  max-width: 380px;
+  padding: 26px 22px;
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(10, 17, 34, 0.96), rgba(5, 9, 20, 0.98));
+  border: 1px solid rgba(0, 229, 255, 0.42);
+  box-shadow:
+    0 0 32px rgba(0, 229, 255, 0.14),
+    0 18px 44px rgba(0, 0, 0, 0.65);
+  text-align: center;
+}
+
+.gate-badge {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--accent, #00e5ff);
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(0, 229, 255, 0.10);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  margin-bottom: 14px;
+}
+
+.gate-title {
+  margin: 0 0 6px;
+  font-size: 1.32rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+}
+
+.gate-subtitle {
+  margin: 0 0 20px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: var(--muted, #8ea4c8);
+}
+
+.gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gate-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 140, 255, 0.45);
+  background: rgba(5, 8, 18, 0.9);
+  color: #ffffff;
+  font-size: 0.96rem;
+  text-align: center;
+  letter-spacing: 0.12em;
+  outline: none;
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+
+.gate-input:focus {
+  border-color: var(--accent, #00e5ff);
+  box-shadow: 0 0 0 3px rgba(0, 229, 255, 0.18);
+}
+
+.gate-submit {
+  width: 100%;
+  padding: 13px 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.gate-error {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #ff6b81;
+  background: rgba(255, 59, 92, 0.12);
+  border: 1px solid rgba(255, 59, 92, 0.35);
+}
+
+.gate-error.hidden {
+  display: none;
+}
+
+.gate-hint {
+  margin-top: 16px;
+  font-size: 0.74rem;
+  color: var(--muted, #8ea4c8);
+  line-height: 1.45;
+}
