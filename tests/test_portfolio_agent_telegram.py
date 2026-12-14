@@ -70,6 +70,53 @@ class TestPortfolioAgentTelegram(unittest.TestCase):
             self.assertTrue(idx.exists())
             self.assertTrue((Path(tmp) / "data" / "stats.json").exists())
 
+    def test_telegram_publisher_normalizes_urls_and_auto_heals_http_400(self):
+        from betting_agent.telegram_pub.client import TelegramPublisher, _normalize_button_url
+
+        self.assertEqual(_normalize_button_url("kronos-runner.pages.dev"), "https://kronos-runner.pages.dev")
+        self.assertEqual(_normalize_button_url("t.me/deepanalysisbetting_bot/app"), "https://t.me/deepanalysisbetting_bot/app")
+        self.assertEqual(_normalize_button_url("invalid url with spaces"), "")
+
+        # 1. Supergroup migration auto-heal
+        pub = TelegramPublisher("tok", "-12345")
+        calls = []
+
+        def fake_post_migrate(method, payload):
+            calls.append((method, dict(payload)))
+            if len(calls) == 1:
+                return (
+                    {"ok": False, "description": "Bad Request: group chat was upgraded to a supergroup chat", "parameters": {"migrate_to_chat_id": -100999999}},
+                    400,
+                    "",
+                )
+            return ({"ok": True, "result": {"message_id": 77}}, 200, "")
+
+        pub._post_json = fake_post_migrate  # type: ignore[method-assign]
+        mid = pub.send_message("hello", dashboard_url="kronos-runner.pages.dev")
+        self.assertEqual(mid, 77)
+        self.assertEqual(pub.channel_id, "-100999999")
+        self.assertEqual(calls[0][1]["reply_markup"]["inline_keyboard"][0][0]["url"], "https://kronos-runner.pages.dev")
+
+        # 2. BUTTON_URL_INVALID auto-heal (retries without reply_markup)
+        pub2 = TelegramPublisher("tok", "-100999")
+        calls2 = []
+
+        def fake_post_bad_btn(method, payload):
+            calls2.append((method, dict(payload)))
+            if len(calls2) == 1:
+                return ({"ok": False, "description": "Bad Request: BUTTON_URL_INVALID"}, 400, "")
+            return ({"ok": True, "result": {"message_id": 88}}, 200, "")
+
+        pub2._post_json = fake_post_bad_btn  # type: ignore[method-assign]
+        mid2 = pub2.send_message("hello", dashboard_url="https://example.com")
+        self.assertEqual(mid2, 88)
+        self.assertNotIn("reply_markup", calls2[1][1])
+
+        # 3. Non-recoverable 400 does not raise
+        pub3 = TelegramPublisher("tok", "-100999")
+        pub3._post_json = lambda m, p: ({"ok": False, "description": "Bad Request: chat not found"}, 400, "")  # type: ignore[method-assign]
+        self.assertIsNone(pub3.send_message("hello"))
+
 
 if __name__ == "__main__":
     unittest.main()

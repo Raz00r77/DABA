@@ -2,7 +2,7 @@ name: Post-Match Settlement & Dashboard Deploy
 
 on:
   schedule:
-    - cron: "0 17,20,23 * * *" # Alle 18:00, 21:00 e 00:00 ora italiana (UTC+1)
+    - cron: "19 17,20,23 * * *" # Alle 18:19, 21:19 e 00:19 ora italiana (off-:00 per ridurre ritardi GitHub)
   workflow_dispatch:
 
 concurrency:
@@ -32,6 +32,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          MINIAPP_DIRECT_URL: ${{ secrets.MINIAPP_DIRECT_URL }}
         run: |
           betting-agent ingest-history --current-only
           betting-agent settle --publish

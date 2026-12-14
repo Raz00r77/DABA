@@ -2,8 +2,8 @@ name: Weekly Post-Mortem & Monthly Math Audit
 
 on:
   schedule:
-    - cron: "30 8 * * 1"  # Ogni Lunedì alle 08:30 UTC (Post-Mortem Settimanale)
-    - cron: "0 7 1 * *"   # Il 1° del mese alle 07:00 UTC (Audit Matematico Mensile)
+    - cron: "11 8 * * 1"  # Ogni Lunedì alle 08:11 UTC (Post-Mortem Settimanale, off-:30)
+    - cron: "7 7 1 * *"   # Il 1° del mese alle 07:07 UTC (Audit Matematico Mensile, off-:00)
   workflow_dispatch:
 
 concurrency:
@@ -27,22 +27,24 @@ jobs:
         run: pip install -e ".[postgres]"
 
       - name: Run Weekly Post-Mortem (1 AI call)
-        if: github.event.schedule == '30 8 * * 1' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '11 8 * * 1' || github.event_name == 'workflow_dispatch'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          MINIAPP_DIRECT_URL: ${{ secrets.MINIAPP_DIRECT_URL }}
         run: betting-agent post-mortem --days 7 --publish
 
       - name: Run Monthly Mathematical Audit (0 AI calls)
-        if: github.event.schedule == '0 7 1 * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '7 7 1 * *' || github.event_name == 'workflow_dispatch'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          MINIAPP_DIRECT_URL: ${{ secrets.MINIAPP_DIRECT_URL }}
         run: |
           betting-agent monthly-audit --out docs --publish
           git config user.name "github-actions[bot]"

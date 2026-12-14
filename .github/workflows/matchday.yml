@@ -2,7 +2,7 @@ name: Matchday Pre-Match Analysis (Sat, Sun, Mon)
 
 on:
   schedule:
-    - cron: "30 9 * * 6,0,1" # Sabato, Domenica, Lunedì alle 09:30 UTC
+    - cron: "17 9 * * 6,0,1" # Sabato, Domenica, Lunedì alle 09:17 UTC (off-:30 per ridurre ritardi GitHub)
   workflow_dispatch:
 
 concurrency:
@@ -34,6 +34,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          MINIAPP_DIRECT_URL: ${{ secrets.MINIAPP_DIRECT_URL }}
         run: betting-agent run-analysis --publish
 
       - name: Publish updated weekly_pool.json to GitHub Pages
