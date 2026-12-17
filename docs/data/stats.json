@@ -1,8 +1,8 @@
 {
-  "updated_at": "2026-12-16 23:32 UTC",
-  "total_picks": 38,
+  "updated_at": "2026-12-17 21:24 UTC",
+  "total_picks": 40,
   "settled_picks": 20,
-  "pending_picks": 18,
+  "pending_picks": 20,
   "wins": 4,
   "losses": 16,
   "win_rate_pct": 20.0,
@@ -87,6 +87,40 @@
     81.99
   ],
   "recent_picks": [
+    {
+      "id": 40,
+      "created_at": "2026-12-17T16:40:14.394229+00:00",
+      "pick_type": "SINGLE",
+      "total_odds": 1.82,
+      "min_acceptable_odds": 1.49,
+      "model_prob": 0.6831,
+      "expected_value": 0.2432,
+      "stake_units": 3.0,
+      "risk_flag": "OK",
+      "rationale": "Il modello evidenzia un EV elevatissimo del 24.32% e una probabilità del 68.3% per il BTTS. Non essendoci notizie negative su infortuni, squalifiche o meteo, la scommessa mantiene intatto il suo valore matematico favorevole. Stake pieno consigliato.",
+      "status": "PENDING",
+      "pnl_units": 0.0,
+      "clv_pct": null,
+      "telegram_message_id": 162,
+      "model_version": "v2.0"
+    },
+    {
+      "id": 39,
+      "created_at": "2026-12-17T16:40:08.931389+00:00",
+      "pick_type": "SINGLE",
+      "total_odds": 1.94,
+      "min_acceptable_odds": 1.59,
+      "model_prob": 0.6412,
+      "expected_value": 0.2439,
+      "stake_units": 3.0,
+      "risk_flag": "OK",
+      "rationale": "Il modello evidenzia un EV eccezionale del 24.39% per il BTTS in Brighton-Ipswich. Gli xG stimati supportano pienamente la giocata. Assenza totale di notizie negative, infortuni di rilievo o ostacoli esterni. Condizioni ideali per confermare lo stake pieno.",
+      "status": "PENDING",
+      "pnl_units": 0.0,
+      "clv_pct": null,
+      "telegram_message_id": 161,
+      "model_version": "v2.0"
+    },
     {
       "id": 38,
       "created_at": "2026-12-14T10:21:44.412995+00:00",
@@ -561,40 +595,6 @@
       "pnl_units": 0.0,
       "clv_pct": null,
       "telegram_message_id": 68,
-      "model_version": "v1.9"
-    },
-    {
-      "id": 10,
-      "created_at": "2026-12-09T15:36:45.312588+00:00",
-      "pick_type": "SINGLE",
-      "total_odds": 3.4,
-      "min_acceptable_odds": 1.63,
-      "model_prob": 0.6267,
-      "expected_value": 1.1309,
-      "stake_units": 3.0,
-      "risk_flag": "OK",
-      "rationale": "Segnale quantitativo +113.1% EV su single con probabilità stimata 62.7%.",
-      "status": "LOST",
-      "pnl_units": -3.0,
-      "clv_pct": 3.84,
-      "telegram_message_id": 67,
-      "model_version": "v1.9"
-    },
-    {
-      "id": 9,
-      "created_at": "2026-12-09T15:36:43.589050+00:00",
-      "pick_type": "SINGLE",
-      "total_odds": 3.12,
-      "min_acceptable_odds": 1.48,
-      "model_prob": 0.6884,
-      "expected_value": 1.1477,
-      "stake_units": 3.0,
-      "risk_flag": "OK",
-      "rationale": "Segnale quantitativo +114.8% EV su single con probabilità stimata 68.8%.",
-      "status": "LOST",
-      "pnl_units": -3.0,
-      "clv_pct": null,
-      "telegram_message_id": 66,
       "model_version": "v1.9"
     }
   ]
