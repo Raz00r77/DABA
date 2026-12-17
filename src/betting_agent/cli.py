@@ -41,6 +41,12 @@ from betting_agent.strategy.meta_allocator import MetaAllocator
 from betting_agent.strategy.portfolio import BetCandidate, build_portfolio, extract_candidates
 from betting_agent.strategy.rag_context import build_rag_context, save_rag_context
 from betting_agent.strategy.weekly_builder import build_weekly_pool_payload, save_weekly_pool
+from betting_agent.telegram_pub.changelog import (
+    collect_git_commits,
+    filter_noteworthy_commits,
+    generate_changelog_message,
+    get_head_sha,
+)
 from betting_agent.telegram_pub.client import TelegramPublisher
 from betting_agent.telegram_pub.formatter import (
     format_monthly_audit_message,
@@ -841,6 +847,42 @@ def cmd_validate_model(
     return report
 
 
+def cmd_publish_changelog(
+    days: int = 7,
+    publish: bool = False,
+    state_file: str = "docs/data/last_changelog_sha.txt",
+    force: bool = False,
+) -> bool:
+    """Summarize noteworthy user-facing updates and publish to Telegram channel/group."""
+    env = get_env_settings()
+    sp = Path(state_file)
+    since_sha = sp.read_text(encoding="utf-8").strip() if (sp.exists() and not force) else None
+    raw_commits = collect_git_commits(since_sha=since_sha, days=days)
+    noteworthy = filter_noteworthy_commits(raw_commits)
+
+    if not noteworthy:
+        print("[CHANGELOG] Nessun aggiornamento degno di nota per gli utenti dall'ultimo invio. Skip.")
+        return False
+
+    msg = generate_changelog_message(noteworthy, gemini_api_key=env.gemini_api_key)
+    print(f"[CHANGELOG] Trovati {len(noteworthy)} aggiornamenti degni di nota.")
+    print(msg)
+
+    if publish:
+        publisher = TelegramPublisher(env.telegram_bot_token, env.telegram_channel_id)
+        mid = publisher.send_message(msg, dashboard_url=env.dashboard_url)
+        if mid is not None:
+            head_sha = get_head_sha()
+            if head_sha:
+                sp.parent.mkdir(parents=True, exist_ok=True)
+                sp.write_text(head_sha + "\n", encoding="utf-8")
+            print(f"[CHANGELOG] Pubblicato su Telegram (message_id={mid}) e salvato SHA {head_sha[:7]}.")
+            return True
+        print("[CHANGELOG WARN] Invio Telegram non riuscito; last_changelog_sha.txt non aggiornato.")
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="betting-agent", description="Deep Analysis Betting Agent CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -860,6 +902,12 @@ def main(argv: list[str] | None = None) -> int:
     an.add_argument("--publish-radar", action="store_true", help="Also publish Weekly Value & Trap Radar post")
 
     sub.add_parser("publish-pinned", help="Send and pin the channel welcome/guide message")
+
+    cl = sub.add_parser("publish-changelog", help="Summarize noteworthy user-facing updates and post to Telegram")
+    cl.add_argument("--days", type=int, default=7, help="Fallback lookback days if no state file (default: 7)")
+    cl.add_argument("--publish", action="store_true", help="Publish changelog to Telegram channel/group")
+    cl.add_argument("--state-file", default="docs/data/last_changelog_sha.txt", help="Last published commit SHA file")
+    cl.add_argument("--force", action="store_true", help="Ignore state file and summarize last --days")
 
     st = sub.add_parser("settle", help="Settle pending picks and optionally post recap")
     st.add_argument("--publish", action="store_true", help="Publish settlement recap to Telegram")
@@ -884,6 +932,14 @@ def main(argv: list[str] | None = None) -> int:
     vm.add_argument("--include-shadow", action="store_true", help="Include Shadow Residual ML benchmark")
 
     args = parser.parse_args(argv)
+    if args.command == "publish-changelog":
+        cmd_publish_changelog(
+            days=args.days,
+            publish=args.publish,
+            state_file=args.state_file,
+            force=args.force,
+        )
+        return 0
     env = get_env_settings()
     store = BettingStore(env.database_url)
     try:

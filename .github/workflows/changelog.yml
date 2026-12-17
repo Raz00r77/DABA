@@ -1,0 +1,78 @@
+name: Automated User Changelog (Telegram)
+
+on:
+  schedule:
+    - cron: "11 17 * * 5" # Ogni Venerdì alle 17:11 UTC (18:11/19:11 IT, prima del weekend)
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Giorni di lookback (usato se --force o prima esecuzione)"
+        required: false
+        default: "7"
+      force:
+        description: "Ignora l'ultimo SHA pubblicato e riassumi gli ultimi N giorni"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "Solo anteprima in log senza inviare su Telegram"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  publish-changelog:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -e .
+
+      - name: Generate & Publish User-Facing Changelog
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          MINIAPP_DIRECT_URL: ${{ secrets.MINIAPP_DIRECT_URL }}
+        run: |
+          DAYS="${{ inputs.days || '7' }}"
+          FLAGS="--days ${DAYS}"
+          if [ "${{ inputs.force }}" = "true" ]; then
+            FLAGS="${FLAGS} --force"
+          fi
+          if [ "${{ inputs.dry_run }}" != "true" ]; then
+            FLAGS="${FLAGS} --publish"
+          fi
+          betting-agent publish-changelog ${FLAGS}
+
+      - name: Commit updated last_changelog_sha.txt
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -f docs/data/last_changelog_sha.txt ]; then
+            git add docs/data/last_changelog_sha.txt
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: record last published Telegram changelog SHA"
+              for i in 1 2 3; do
+                if git pull --rebase -X theirs origin main && git push origin main; then
+                  break
+                fi
+                if [ "$i" -lt 3 ]; then sleep 3; else exit 1; fi
+              done
+            fi
+          fi

@@ -117,6 +117,28 @@ class TestPortfolioAgentTelegram(unittest.TestCase):
         pub3._post_json = lambda m, p: ({"ok": False, "description": "Bad Request: chat not found"}, 400, "")  # type: ignore[method-assign]
         self.assertIsNone(pub3.send_message("hello"))
 
+    def test_changelog_filters_noise_and_formats_user_friendly_bulletin(self):
+        from betting_agent.telegram_pub.changelog import (
+            filter_noteworthy_commits,
+            generate_changelog_message,
+        )
+
+        commits = [
+            {"sha": "1", "author": "github-actions[bot]", "subject": "chore: update weekly slip pool", "files": ["docs/data/weekly_pool.json"]},
+            {"sha": "2", "author": "Filippo", "subject": "chore(ci): tweak workflow", "files": [".github/workflows/matchday.yml"]},
+            {"sha": "3", "author": "Filippo", "subject": "feat(plan): add /piano +EV allocator", "files": ["bot_webhook/cloudflare_worker.js", "docs/app/app.js"]},
+            {"sha": "4", "author": "Filippo", "subject": "fix(telegram): auto-heal HTTP 400", "files": ["src/betting_agent/telegram_pub/client.py"]},
+            {"sha": "5", "author": "Filippo", "subject": "test: add unit tests", "files": ["tests/test_mini_app_v2_4.py"]},
+        ]
+        kept = filter_noteworthy_commits(commits)
+        self.assertEqual([c["sha"] for c in kept], ["3", "4"])
+
+        msg = generate_changelog_message(kept, gemini_api_key="")
+        self.assertIn("AGGIORNAMENTO RUNNER-01", msg)
+        self.assertIn("Add /piano +EV allocator", msg)
+        self.assertIn("Auto-heal HTTP 400", msg)
+        self.assertNotIn("weekly slip pool", msg)
+
 
 if __name__ == "__main__":
     unittest.main()
