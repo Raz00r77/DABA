@@ -50,6 +50,15 @@ class MatchPrediction:
     prob_combo_1x_o15: float = 0.0
     prob_combo_x2_o15: float = 0.0
     prob_combo_2_o15: float = 0.0
+    prob_home_mg_1_2: float = 0.0
+    prob_home_mg_1_3: float = 0.0
+    prob_home_mg_2_3: float = 0.0
+    prob_away_mg_1_2: float = 0.0
+    prob_away_mg_1_3: float = 0.0
+    prob_away_mg_0_1: float = 0.0
+    prob_sum_goals_0_1: float = 0.0
+    prob_sum_goals_2_3: float = 0.0
+    prob_sum_goals_4_plus: float = 0.0
 
     def get_market_prob(self, market: str, selection: str) -> float:
         m = market.upper()
@@ -97,6 +106,24 @@ class MatchPrediction:
                 "X2_O1.5": self.prob_combo_x2_o15,
                 "1_O1.5": self.prob_combo_1_o15,
                 "2_O1.5": self.prob_combo_2_o15,
+            }.get(s, 0.0)
+        if m == "MG_HOME":
+            return {
+                "1_2": self.prob_home_mg_1_2,
+                "1_3": self.prob_home_mg_1_3,
+                "2_3": self.prob_home_mg_2_3,
+            }.get(s, 0.0)
+        if m == "MG_AWAY":
+            return {
+                "1_2": self.prob_away_mg_1_2,
+                "1_3": self.prob_away_mg_1_3,
+                "0_1": self.prob_away_mg_0_1,
+            }.get(s, 0.0)
+        if m == "SUM_GOALS":
+            return {
+                "0_1": self.prob_sum_goals_0_1,
+                "2_3": self.prob_sum_goals_2_3,
+                "4_PLUS": self.prob_sum_goals_4_plus,
             }.get(s, 0.0)
         return 0.0
 
@@ -608,6 +635,15 @@ class MatchPredictor:
             prob_combo_1x_o15=grid["prob_combo_1x_o15"],
             prob_combo_x2_o15=grid["prob_combo_x2_o15"],
             prob_combo_2_o15=grid["prob_combo_2_o15"],
+            prob_home_mg_1_2=grid["prob_home_mg_1_2"],
+            prob_home_mg_1_3=grid["prob_home_mg_1_3"],
+            prob_home_mg_2_3=grid["prob_home_mg_2_3"],
+            prob_away_mg_1_2=grid["prob_away_mg_1_2"],
+            prob_away_mg_1_3=grid["prob_away_mg_1_3"],
+            prob_away_mg_0_1=grid["prob_away_mg_0_1"],
+            prob_sum_goals_0_1=grid["prob_sum_goals_0_1"],
+            prob_sum_goals_2_3=grid["prob_sum_goals_2_3"],
+            prob_sum_goals_4_plus=grid["prob_sum_goals_4_plus"],
         )
 
 
@@ -698,6 +734,15 @@ def apply_contextual_matchup(
         prob_combo_1x_o15=new_grid["prob_combo_1x_o15"],
         prob_combo_x2_o15=new_grid["prob_combo_x2_o15"],
         prob_combo_2_o15=new_grid["prob_combo_2_o15"],
+        prob_home_mg_1_2=new_grid["prob_home_mg_1_2"],
+        prob_home_mg_1_3=new_grid["prob_home_mg_1_3"],
+        prob_home_mg_2_3=new_grid["prob_home_mg_2_3"],
+        prob_away_mg_1_2=new_grid["prob_away_mg_1_2"],
+        prob_away_mg_1_3=new_grid["prob_away_mg_1_3"],
+        prob_away_mg_0_1=new_grid["prob_away_mg_0_1"],
+        prob_sum_goals_0_1=new_grid["prob_sum_goals_0_1"],
+        prob_sum_goals_2_3=new_grid["prob_sum_goals_2_3"],
+        prob_sum_goals_4_plus=new_grid["prob_sum_goals_4_plus"],
     )
 
 

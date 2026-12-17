@@ -172,7 +172,7 @@ body {
 
 .mode-switch {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   background: var(--card);
   border: 1px solid var(--border);
@@ -987,4 +987,101 @@ body {
   font-size: 0.74rem;
   color: var(--muted, #8ea4c8);
   line-height: 1.45;
+}
+
+/* ── PIANO +EV & MULTI-MARKET ALTERNATIVES ───────────────────────────────── */
+.plan-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plan-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plan-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.plan-lbl {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.plan-summary-box {
+  background: rgba(5, 10, 22, 0.72);
+  border: 1px solid rgba(0, 229, 255, 0.25);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+
+.plan-kpi-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+
+.plan-save-btn {
+  width: 100%;
+  padding: 11px 14px;
+}
+
+.plan-card {
+  border-color: rgba(0, 140, 255, 0.28);
+}
+
+.alt-markets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.alt-pill {
+  background: rgba(11, 22, 48, 0.9);
+  border: 1px solid rgba(0, 140, 255, 0.35);
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.alt-pill.active {
+  border-color: var(--accent);
+  color: #030916;
+  background: linear-gradient(135deg, #0066ff, #00e5ff);
+}
+
+.fair-markets-row {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(0, 140, 255, 0.2);
+  font-size: 0.72rem;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.fair-tag {
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px solid rgba(0, 229, 255, 0.24);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 0.7rem;
 }

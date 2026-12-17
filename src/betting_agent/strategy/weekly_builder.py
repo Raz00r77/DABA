@@ -266,14 +266,30 @@ def build_weekly_pool_payload(
     )
     ranked_candidates: list[dict[str, Any]] = []
     seen_ranked_matches: set[tuple[str, str, str, str]] = set()
+    match_alternatives: dict[str, list[dict[str, Any]]] = {}
+    seen_alt_keys: dict[str, set[tuple[str, str]]] = {}
     for c in ranked_raw:
         m_key = _match_identity(c)
+        mid_str = str(c.match_id) if c.match_id is not None else f"{c.home_team}-{c.away_team}|{c.match_date}"
+        alt_bucket = match_alternatives.setdefault(mid_str, [])
+        alt_seen = seen_alt_keys.setdefault(mid_str, set())
+        ms_key = (c.market, c.selection)
+        if ms_key not in alt_seen and len(alt_bucket) < 3:
+            alt_seen.add(ms_key)
+            alt_bucket.append(_leg_dict(c, reasons, badges, tags_map))
         if m_key in seen_ranked_matches:
             continue
         seen_ranked_matches.add(m_key)
         ranked_candidates.append(_leg_dict(c, reasons, badges, tags_map))
         if len(ranked_candidates) >= 40:
             break
+
+    # Map derived 9x9 fair markets (MG Casa/Ospite, Somma Gol) by match_id for read-only reference
+    fair_markets_by_match: dict[str, list[dict[str, Any]]] = {}
+    for ms in (matches_summary or []):
+        fm = ms.get("fair_markets")
+        if fm and ms.get("match_id") is not None:
+            fair_markets_by_match[str(ms["match_id"])] = list(fm)
 
     presets = {
         "safe": _build_slip_from_pool(
@@ -362,6 +378,8 @@ def build_weekly_pool_payload(
         "singles": singles,
         "presets": {k: v for k, v in presets.items() if v is not None},
         "ranked_candidates": ranked_candidates,
+        "match_alternatives": match_alternatives,
+        "fair_markets": fair_markets_by_match,
         "calibrated_leagues": profiles_data["calibrated_leagues"],
         "profiles_config": profiles_data["profiles_config"],
         "profile_slips": profiles_data["profile_slips"],

@@ -159,6 +159,70 @@ class TestMiniAppV24(unittest.TestCase):
         self.assertEqual(res["grpBtn"]["url"], "https://t.me/KronosRunner01Bot/app")
         self.assertIn("web_app", res["prvBtn"])
 
+    def test_derived_9x9_markets_and_betting_plan_zero_overlap(self) -> None:
+        from betting_agent.models.dixon_coles import compute_bivariate_markets
+
+        grid = compute_bivariate_markets(1.65, 1.10, rho=-0.08, max_goals=8)
+        sum_total = grid["prob_sum_goals_0_1"] + grid["prob_sum_goals_2_3"] + grid["prob_sum_goals_4_plus"]
+        self.assertAlmostEqual(sum_total, 1.0, places=3)
+        self.assertGreater(grid["prob_home_mg_1_3"], grid["prob_home_mg_1_2"])
+        self.assertGreater(grid["prob_away_mg_1_3"], grid["prob_away_mg_1_2"])
+        self.assertTrue(0.0 < grid["prob_away_mg_0_1"] < 1.0)
+
+        index_html = (APP_DIR / "index.html").read_text(encoding="utf-8")
+        app_js = (APP_DIR / "app.js").read_text(encoding="utf-8")
+        worker_src = WORKER_JS.read_text(encoding="utf-8")
+        self.assertIn("planSection", index_html)
+        self.assertIn("planBudgetInput", index_html)
+        self.assertIn("btnSavePlan", index_html)
+        self.assertIn("/api/me/plan/save", app_js)
+        self.assertIn("fair-markets-row", app_js)
+        self.assertIn("alt-pill", app_js)
+        self.assertIn("buildBettingPlan", worker_src)
+        self.assertIn("/api/me/plan/save", worker_src)
+
+        # Verify buildBettingPlan logic in Node: custom budget sum + zero match overlap across slips
+        start = worker_src.index("function buildBettingPlan(")
+        end = worker_src.index("function formatBettingPlanMessage(")
+        plan_fn = worker_src[start:end]
+        node_script = (
+            "function getRomeDateStr() { return '2026-12-18'; }\n"
+            "function isFutureMatch() { return true; }\n"
+            + plan_fn
+            + r"""
+const mk = (id, odds, prob, ev) => ({
+  match_id: id, match: `Team${id}A - Team${id}B`, league: 'I1',
+  match_date: '2026-12-20', kickoff_time: '2026-12-20T18:00:00Z',
+  market: '1X2', selection: 'HOME', odds, model_prob: prob, ev, min_odds: 1.2
+});
+const pool = {
+  profile_singles: {
+    conservativo: [mk(1, 1.35, 0.78, 0.05), mk(2, 1.42, 0.74, 0.05)],
+    equilibrato: [mk(1, 1.35, 0.78, 0.05), mk(3, 1.80, 0.62, 0.11), mk(4, 1.90, 0.58, 0.10), mk(5, 2.05, 0.54, 0.10)],
+    aggressivo: [mk(3, 1.80, 0.62, 0.11), mk(6, 2.60, 0.44, 0.14), mk(7, 2.80, 0.41, 0.14), mk(8, 3.10, 0.37, 0.14)],
+  },
+  ranked_candidates: [mk(9, 1.75, 0.63, 0.10), mk(10, 2.10, 0.52, 0.09)],
+};
+const p3 = buildBettingPlan(pool, 37.50, 3, '2026-12-18');
+const ids3 = p3.slips.flatMap(s => s.legs.map(l => l.match_id));
+const p4 = buildBettingPlan(pool, 50, 4, '2026-12-18');
+const ids4 = p4.slips.flatMap(s => s.legs.map(l => l.match_id));
+console.log(JSON.stringify({
+  b3: p3.budget, n3: p3.numSlips, total3: ids3.length, unique3: new Set(ids3).size,
+  b4: p4.budget, n4: p4.numSlips, total4: ids4.length, unique4: new Set(ids4).size,
+}));
+"""
+        )
+        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        res = json.loads(proc.stdout.strip())
+        self.assertEqual(res["b3"], 37.5)
+        self.assertEqual(res["n3"], 3)
+        self.assertEqual(res["total3"], res["unique3"])
+        self.assertEqual(res["b4"], 50)
+        self.assertEqual(res["n4"], 4)
+        self.assertEqual(res["total4"], res["unique4"])
+
 
 if __name__ == "__main__":
     unittest.main()

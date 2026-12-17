@@ -402,6 +402,30 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         for cand in extracted:
             cand.kickoff_time = ko_str
         all_candidates.extend(extracted)
+        raw_fair = [
+            ("MG_HOME", "1_2", "MG Casa 1-2", pred.prob_home_mg_1_2),
+            ("MG_HOME", "1_3", "MG Casa 1-3", pred.prob_home_mg_1_3),
+            ("MG_HOME", "2_3", "MG Casa 2-3", pred.prob_home_mg_2_3),
+            ("MG_AWAY", "1_2", "MG Ospite 1-2", pred.prob_away_mg_1_2),
+            ("MG_AWAY", "1_3", "MG Ospite 1-3", pred.prob_away_mg_1_3),
+            ("MG_AWAY", "0_1", "MG Ospite 0-1", pred.prob_away_mg_0_1),
+            ("SUM_GOALS", "0_1", "Somma Gol 0-1", pred.prob_sum_goals_0_1),
+            ("SUM_GOALS", "2_3", "Somma Gol 2-3", pred.prob_sum_goals_2_3),
+            ("SUM_GOALS", "4_PLUS", "Somma Gol 4+", pred.prob_sum_goals_4_plus),
+        ]
+        # Keep top 3 balanced fair markets (38%-84% prob) with +7% ADM safety margin (never mixed into real EV/Kelly)
+        fair_markets_list = [
+            {
+                "market": mk,
+                "selection": sel,
+                "label": lbl,
+                "model_prob": round(float(pr), 4),
+                "min_adm_odds": round((1.0 / max(0.05, float(pr))) * 1.07, 2),
+                "is_fair_only": True,
+            }
+            for mk, sel, lbl, pr in sorted(raw_fair, key=lambda x: x[3], reverse=True)
+            if 0.38 <= float(pr) <= 0.84
+        ][:3]
         match_sum = {
             "match_id": m_id,
             "league": str(m["league_code"]),
@@ -413,6 +437,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             "prob_x": round(pred.prob_draw * 100, 1),
             "prob_2": round(pred.prob_away * 100, 1),
             "prob_over25": round(pred.prob_over25 * 100, 1),
+            "fair_markets": fair_markets_list,
         }
         matches_summary.append(match_sum)
 

@@ -56,6 +56,15 @@ def compute_bivariate_markets(
     p_combo_x2_o15 = 0.0
     p_combo_1_o15 = 0.0
     p_combo_2_o15 = 0.0
+    p_home_mg_1_2 = 0.0
+    p_home_mg_1_3 = 0.0
+    p_home_mg_2_3 = 0.0
+    p_away_mg_1_2 = 0.0
+    p_away_mg_1_3 = 0.0
+    p_away_mg_0_1 = 0.0
+    p_sum_0_1 = 0.0
+    p_sum_2_3 = 0.0
+    p_sum_4_plus = 0.0
     total_mass = 0.0
 
     for hg in range(max_goals + 1):
@@ -104,6 +113,24 @@ def compute_bivariate_markets(
                 p_combo_1_o15 += p
             if hg < ag and tot >= 2:
                 p_combo_2_o15 += p
+            if 1 <= hg <= 2:
+                p_home_mg_1_2 += p
+            if 1 <= hg <= 3:
+                p_home_mg_1_3 += p
+            if 2 <= hg <= 3:
+                p_home_mg_2_3 += p
+            if 1 <= ag <= 2:
+                p_away_mg_1_2 += p
+            if 1 <= ag <= 3:
+                p_away_mg_1_3 += p
+            if 0 <= ag <= 1:
+                p_away_mg_0_1 += p
+            if tot <= 1:
+                p_sum_0_1 += p
+            elif tot <= 3:
+                p_sum_2_3 += p
+            else:
+                p_sum_4_plus += p
 
     inv_mass = (1.0 / total_mass) if total_mass > 0 else 1.0
     p_home *= inv_mass
@@ -125,6 +152,15 @@ def compute_bivariate_markets(
     p_combo_x2_o15 *= inv_mass
     p_combo_1_o15 *= inv_mass
     p_combo_2_o15 *= inv_mass
+    p_home_mg_1_2 *= inv_mass
+    p_home_mg_1_3 *= inv_mass
+    p_home_mg_2_3 *= inv_mass
+    p_away_mg_1_2 *= inv_mass
+    p_away_mg_1_3 *= inv_mass
+    p_away_mg_0_1 *= inv_mass
+    p_sum_0_1 *= inv_mass
+    p_sum_2_3 *= inv_mass
+    p_sum_4_plus *= inv_mass
 
     non_draw = max(1e-9, p_home + p_away)
     return {
@@ -158,6 +194,15 @@ def compute_bivariate_markets(
         "prob_combo_x2_o15": round(p_combo_x2_o15, 5),
         "prob_combo_1_o15": round(p_combo_1_o15, 5),
         "prob_combo_2_o15": round(p_combo_2_o15, 5),
+        "prob_home_mg_1_2": round(p_home_mg_1_2, 5),
+        "prob_home_mg_1_3": round(p_home_mg_1_3, 5),
+        "prob_home_mg_2_3": round(p_home_mg_2_3, 5),
+        "prob_away_mg_1_2": round(p_away_mg_1_2, 5),
+        "prob_away_mg_1_3": round(p_away_mg_1_3, 5),
+        "prob_away_mg_0_1": round(p_away_mg_0_1, 5),
+        "prob_sum_goals_0_1": round(p_sum_0_1, 5),
+        "prob_sum_goals_2_3": round(p_sum_2_3, 5),
+        "prob_sum_goals_4_plus": round(p_sum_4_plus, 5),
     }
 
 
@@ -195,6 +240,15 @@ class DixonColesPrediction:
     prob_combo_1x_o15: float = 0.0
     prob_combo_x2_o15: float = 0.0
     prob_combo_2_o15: float = 0.0
+    prob_home_mg_1_2: float = 0.0
+    prob_home_mg_1_3: float = 0.0
+    prob_home_mg_2_3: float = 0.0
+    prob_away_mg_1_2: float = 0.0
+    prob_away_mg_1_3: float = 0.0
+    prob_away_mg_0_1: float = 0.0
+    prob_sum_goals_0_1: float = 0.0
+    prob_sum_goals_2_3: float = 0.0
+    prob_sum_goals_4_plus: float = 0.0
 
 
 @dataclass
@@ -426,4 +480,13 @@ class DixonColesModel:
             prob_combo_1x_o15=grid["prob_combo_1x_o15"],
             prob_combo_x2_o15=grid["prob_combo_x2_o15"],
             prob_combo_2_o15=grid["prob_combo_2_o15"],
+            prob_home_mg_1_2=grid["prob_home_mg_1_2"],
+            prob_home_mg_1_3=grid["prob_home_mg_1_3"],
+            prob_home_mg_2_3=grid["prob_home_mg_2_3"],
+            prob_away_mg_1_2=grid["prob_away_mg_1_2"],
+            prob_away_mg_1_3=grid["prob_away_mg_1_3"],
+            prob_away_mg_0_1=grid["prob_away_mg_0_1"],
+            prob_sum_goals_0_1=grid["prob_sum_goals_0_1"],
+            prob_sum_goals_2_3=grid["prob_sum_goals_2_3"],
+            prob_sum_goals_4_plus=grid["prob_sum_goals_4_plus"],
         )

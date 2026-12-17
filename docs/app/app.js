@@ -34,13 +34,17 @@ const state = {
   startParam: tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param ? String(tg.initDataUnsafe.start_param) : "",
   authorized: false,
   activeTab: "builder",
-  builderMode: "mix", // "mix" | "profilo"
+  builderMode: "mix", // "mix" | "profilo" | "piano"
   mixPreset: "smart",
   strictProfile: "conservativo",
   leagueFilter: "ALL",
   daysFilter: 7,
   search: "",
   stakeEur: 5,
+  planBudgetEur: 20,
+  planNumSlips: 3,
+  savingPlan: false,
+  selectedAltByMatch: {}, // matchKey -> alternative leg chosen by user
   selectedLegs: [], // array of candidate objects (max 1 per match)
   slipsTab: "open", // "open" | "closed"
   pool: null,
@@ -225,7 +229,7 @@ function toggleLegSelection(leg) {
 function renderTicketDock() {
   const dock = document.getElementById("ticketDock");
   if (!dock) return;
-  const show = state.activeTab === "builder" && state.selectedLegs.length > 0;
+  const show = state.activeTab === "builder" && state.builderMode !== "piano" && state.selectedLegs.length > 0;
   dock.classList.toggle("hidden", !show);
   if (!show) return;
 
@@ -256,10 +260,241 @@ function renderTicketDock() {
   });
 }
 
+function computeBettingPlan() {
+  const pool = state.pool;
+  const budget = Math.max(1, Math.min(50000, Math.round(Number(state.planBudgetEur || 20) * 100) / 100));
+  const nSlips = [2, 3, 4].includes(Number(state.planNumSlips)) ? Number(state.planNumSlips) : 3;
+  if (!pool) return { budget, numSlips: 0, slips: [], totalMatches: 0, expectedProfit: 0, weightedEvPct: 0 };
+
+  const templates = {
+    2: [
+      { key: "ancora", label: "🛡 Ancora (Base)", profile: "conservativo", targetLegs: 2, weight: 0.60 },
+      { key: "motore", label: "⚖️ Motore +EV", profile: "equilibrato", targetLegs: 3, weight: 0.40 },
+    ],
+    3: [
+      { key: "ancora", label: "🛡 Ancora (Base)", profile: "conservativo", targetLegs: 2, weight: 0.50 },
+      { key: "motore", label: "⚖️ Motore +EV", profile: "equilibrato", targetLegs: 3, weight: 0.35 },
+      { key: "booster", label: "🚀 Booster Value", profile: "aggressivo", targetLegs: 3, weight: 0.15 },
+    ],
+    4: [
+      { key: "ancora", label: "🛡 Ancora (Base)", profile: "conservativo", targetLegs: 2, weight: 0.35 },
+      { key: "motore1", label: "⚖️ Motore +EV #1", profile: "equilibrato", targetLegs: 2, weight: 0.30 },
+      { key: "motore2", label: "⚖️ Motore +EV #2", profile: "equilibrato", targetLegs: 3, weight: 0.20 },
+      { key: "booster", label: "🚀 Booster Value", profile: "aggressivo", targetLegs: 3, weight: 0.15 },
+    ],
+  };
+
+  const slots = templates[nSlips];
+  const allRanked = (pool.ranked_candidates || []).filter((c) => isFutureMatch(c, 7));
+  const usedMatches = new Set();
+  const built = [];
+
+  for (const slot of slots) {
+    const strictPool = ((pool.profile_singles && pool.profile_singles[slot.profile]) || []).filter(
+      (c) => isFutureMatch(c, 7) && !usedMatches.has(getLegKey(c))
+    );
+    const chosen = [];
+    for (const c of strictPool) {
+      const mk = getLegKey(c);
+      if (usedMatches.has(mk)) continue;
+      usedMatches.add(mk);
+      chosen.push(c);
+      if (chosen.length >= slot.targetLegs) break;
+    }
+    if (chosen.length < slot.targetLegs) {
+      const fallback = allRanked
+        .filter((c) => !usedMatches.has(getLegKey(c)))
+        .sort((a, b) => {
+          if (slot.profile === "conservativo") return Number(b.model_prob || 0) - Number(a.model_prob || 0);
+          if (slot.profile === "aggressivo") return Number(b.odds || 1) * Number(b.ev || 0) - Number(a.odds || 1) * Number(a.ev || 0);
+          return Number(b.ev || 0) - Number(a.ev || 0);
+        });
+      for (const c of fallback) {
+        const mk = getLegKey(c);
+        if (usedMatches.has(mk)) continue;
+        if (slot.profile === "conservativo" && Number(c.odds || 0) > 1.75 && chosen.length >= 1) continue;
+        usedMatches.add(mk);
+        chosen.push(c);
+        if (chosen.length >= slot.targetLegs) break;
+      }
+    }
+    if (chosen.length > 0) built.push({ ...slot, legs: chosen });
+  }
+
+  if (!built.length) return { budget, numSlips: 0, slips: [], totalMatches: 0, expectedProfit: 0, weightedEvPct: 0 };
+
+  const totalWeight = built.reduce((a, s) => a + s.weight, 0) || 1;
+  let allocated = 0;
+  const slips = built.map((s, idx) => {
+    let stake = Math.max(0.5, Math.round((budget * (s.weight / totalWeight)) * 100) / 100);
+    if (idx === built.length - 1) {
+      stake = Math.max(0.5, Math.round((budget - allocated) * 100) / 100);
+    } else {
+      allocated = Math.round((allocated + stake) * 100) / 100;
+    }
+    let totalOdds = 1.0;
+    let totalProb = 1.0;
+    for (const lg of s.legs) {
+      totalOdds *= Math.max(1.01, Number(lg.odds) || 1.01);
+      totalProb *= Math.max(0.01, Number(lg.model_prob) || 0.5);
+    }
+    return {
+      index: idx + 1,
+      key: s.key,
+      label: s.label,
+      profile: s.profile,
+      weightPct: Math.round((s.weight / totalWeight) * 100),
+      stakeEur: stake,
+      totalOdds: Math.round(totalOdds * 100) / 100,
+      evPct: Math.round((totalProb * totalOdds - 1.0) * 1000) / 10,
+      potentialPayout: Math.round(stake * totalOdds * 100) / 100,
+      expectedReturn: stake * totalProb * totalOdds,
+      legs: s.legs,
+    };
+  });
+
+  const exactBudget = Math.round(slips.reduce((a, s) => a + s.stakeEur, 0) * 100) / 100;
+  const expectedReturn = slips.reduce((a, s) => a + s.expectedReturn, 0);
+  const expectedProfit = expectedReturn - exactBudget;
+  const weightedEvPct = exactBudget > 0 ? (expectedProfit / exactBudget) * 100 : 0;
+  return {
+    budget: exactBudget,
+    numSlips: slips.length,
+    slips,
+    totalMatches: usedMatches.size,
+    expectedProfit: Math.round(expectedProfit * 100) / 100,
+    weightedEvPct: Math.round(weightedEvPct * 10) / 10,
+  };
+}
+
+function renderPlan() {
+  const plan = computeBettingPlan();
+  const sumBox = document.getElementById("planSummaryBox");
+  const listEl = document.getElementById("planSlipsList");
+  const saveBtn = document.getElementById("btnSavePlan");
+  const inp = document.getElementById("planBudgetInput");
+  if (inp && document.activeElement !== inp) inp.value = String(state.planBudgetEur);
+
+  document.querySelectorAll(".plan-budget-chip").forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.pbudget) === Number(state.planBudgetEur));
+  });
+  document.querySelectorAll(".plan-num-chip").forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.pnum) === Number(state.planNumSlips));
+  });
+
+  if (!plan.slips.length) {
+    sumBox.innerHTML = `<div class="leg-meta">Nessun evento futuro sufficiente per generare il piano.</div>`;
+    listEl.innerHTML = "";
+    if (saveBtn) saveBtn.disabled = true;
+    return;
+  }
+
+  const bestCover = plan.slips.find((s) => s.potentialPayout >= plan.budget);
+  const coverTxt = bestCover
+    ? `Basta centrare la <b>Schedina ${bestCover.index}</b> (${bestCover.potentialPayout.toFixed(2)} €) per coprire il piano.`
+    : `Centrando le prime 2 schedine chiudi il ciclo in profitto.`;
+
+  sumBox.innerHTML = `
+    <div class="plan-kpi-row">
+      <span>💰 Allocati: <b>${plan.budget.toFixed(2)} €</b> (${plan.totalMatches} match distinti)</span>
+      <span class="${plan.weightedEvPct >= 0 ? "pos" : "neg"}">📈 EV ${plan.weightedEvPct >= 0 ? "+" : ""}${plan.weightedEvPct.toFixed(1)}% (${plan.expectedProfit >= 0 ? "+" : ""}${plan.expectedProfit.toFixed(2)} €)</span>
+    </div>
+    <div class="leg-meta" style="margin-top:4px;">🎯 ${coverTxt}</div>
+    <div class="leg-meta" style="margin-top:3px;">🧭 Mantieni il budget costante nel tempo (no martingala).</div>
+  `;
+
+  if (saveBtn) {
+    saveBtn.disabled = state.savingPlan;
+    saveBtn.textContent = state.savingPlan
+      ? "⏳ Salvataggio Piano..."
+      : `💾 Salva tutto il Piano (${plan.numSlips} schedine · ${plan.budget.toFixed(2)} €)`;
+  }
+
+  listEl.innerHTML = plan.slips
+    .map((s) => {
+      const legsHtml = s.legs
+        .map((lg) => {
+          const dt = formatDateIt(lg.match_date, lg.kickoff_time);
+          return `
+            <div class="leg-row">
+              <div class="leg-main">
+                <div class="leg-teams">${escapeHtml(lg.match)}</div>
+                <div class="leg-meta">${escapeHtml(humanizeLeague(lg.league))} · ${escapeHtml(dt)}</div>
+              </div>
+              <div class="leg-right">
+                <code>${escapeHtml(shortSelection(lg.market, lg.selection))}</code> @ <b>${Number(lg.odds).toFixed(2)}</b>
+              </div>
+            </div>`;
+        })
+        .join("");
+      return `
+        <div class="card plan-card">
+          <div class="slip-head">
+            <strong>${s.index}. ${escapeHtml(s.label)}</strong>
+            <span class="pill accent">${s.stakeEur.toFixed(2)} € (${s.weightPct}%)</span>
+          </div>
+          <div class="slip-sub">
+            <span>Quota: <b>${s.totalOdds.toFixed(2)}</b> · <span class="${s.evPct >= 0 ? "pos" : "neg"}">EV ${s.evPct >= 0 ? "+" : ""}${s.evPct.toFixed(1)}%</span></span>
+            <span>🏆 Pot: <b>${s.potentialPayout.toFixed(2)} €</b></span>
+          </div>
+          <div>${legsHtml}</div>
+        </div>`;
+    })
+    .join("");
+}
+
+async function saveCurrentPlan() {
+  if (!state.initData) {
+    showToast("Apri la Mini App da Telegram (/app) per salvare il piano.", true);
+    return;
+  }
+  const plan = computeBettingPlan();
+  if (!plan.slips.length || state.savingPlan) return;
+  state.savingPlan = true;
+  renderPlan();
+  try {
+    const res = await apiFetch("/api/me/plan/save", {
+      method: "POST",
+      body: JSON.stringify({
+        slips: plan.slips.map((s) => ({
+          profileName: `piano_${s.key}`,
+          stakeEur: s.stakeEur,
+          legs: s.legs,
+        })),
+      }),
+    });
+    haptic("medium");
+    showToast(`✅ Piano salvato (${res.count || plan.slips.length} schedine) su Neon!`);
+    await loadAllData(true);
+    switchTab("slips");
+  } catch (err) {
+    showToast(err.message || "Errore salvataggio piano", true);
+  } finally {
+    state.savingPlan = false;
+    renderPlan();
+  }
+}
+
 function renderBuilder() {
   const isMix = state.builderMode === "mix";
+  const isPiano = state.builderMode === "piano";
   document.getElementById("mixPresetsBar").classList.toggle("hidden", !isMix);
-  document.getElementById("strictProfilesBar").classList.toggle("hidden", isMix);
+  document.getElementById("strictProfilesBar").classList.toggle("hidden", state.builderMode !== "profilo");
+  const planSec = document.getElementById("planSection");
+  if (planSec) planSec.classList.toggle("hidden", !isPiano);
+  const fBar = document.getElementById("builderFilterBar");
+  if (fBar) fBar.classList.toggle("hidden", isPiano);
+  const bList = document.getElementById("builderList");
+  if (bList) bList.classList.toggle("hidden", isPiano);
+  const sMeta = document.querySelector("#view-builder .section-meta");
+  if (sMeta) sMeta.classList.toggle("hidden", isPiano);
+
+  if (isPiano) {
+    document.getElementById("profileCutsBanner").classList.add("hidden");
+    renderPlan();
+    renderTicketDock();
+    return;
+  }
 
   const banner = document.getElementById("profileCutsBanner");
   if (!isMix && state.pool?.profiles_config?.[state.strictProfile]) {
@@ -288,48 +523,93 @@ function renderBuilder() {
     return;
   }
 
-  const selectedKeys = new Set(state.selectedLegs.map(getLegKey));
+  const selectedMap = new Map(state.selectedLegs.map((lg) => [getLegKey(lg), lg]));
+  const altsByMatch = (state.pool && state.pool.match_alternatives) || {};
+  const fairByMatch = (state.pool && state.pool.fair_markets) || {};
+
   container.innerHTML = list
-    .map((c) => {
-      const key = getLegKey(c);
-      const isSel = selectedKeys.has(key);
-      const evPct = (Number(c.ev || 0) * 100).toFixed(1);
-      const probPct = (Number(c.model_prob || 0) * 100).toFixed(0);
-      const dt = formatDateIt(c.match_date, c.kickoff_time);
-      const selLbl = shortSelection(c.market, c.selection);
+    .map((baseItem) => {
+      const key = getLegKey(baseItem);
+      const midStr = baseItem.match_id != null ? String(baseItem.match_id) : "";
+      const activeItem = selectedMap.get(key) || state.selectedAltByMatch[key] || baseItem;
+      const isSel = selectedMap.has(key);
+      const evPct = (Number(activeItem.ev || 0) * 100).toFixed(1);
+      const probPct = (Number(activeItem.model_prob || 0) * 100).toFixed(0);
+      const dt = formatDateIt(activeItem.match_date, activeItem.kickoff_time);
+      const selLbl = shortSelection(activeItem.market, activeItem.selection);
+
+      const alts = isMix && midStr && Array.isArray(altsByMatch[midStr]) && altsByMatch[midStr].length > 1
+        ? altsByMatch[midStr]
+        : [];
+      const altHtml = alts.length
+        ? `<div class="alt-markets-row">${alts
+            .map((a, idx) => {
+              const isCur = a.market === activeItem.market && a.selection === activeItem.selection;
+              return `<button type="button" class="alt-pill${isCur ? " active" : ""}" data-alt-key="${escapeHtml(key)}" data-alt-idx="${idx}">${escapeHtml(shortSelection(a.market, a.selection))} @ ${Number(a.odds).toFixed(2)}</button>`;
+            })
+            .join("")}</div>`
+        : "";
+
+      const fairs = midStr && Array.isArray(fairByMatch[midStr]) ? fairByMatch[midStr] : [];
+      const fairHtml = fairs.length
+        ? `<div class="fair-markets-row">📐 <span>Min. ADM:</span> ${fairs
+            .map((f) => `<span class="fair-tag">${escapeHtml(f.label)} ≥ <b>${Number(f.min_adm_odds).toFixed(2)}</b></span>`)
+            .join(" ")}</div>`
+        : "";
+
       return `
         <div class="pick-card${isSel ? " selected" : ""}" data-key="${escapeHtml(key)}">
           <div class="pick-head">
-            <span>${escapeHtml(humanizeLeague(c.league))} · ${escapeHtml(dt)}</span>
-            <span>${c.badge ? escapeHtml(c.badge) : `xG ${escapeHtml(c.xg || "-")}`}</span>
+            <span>${escapeHtml(humanizeLeague(activeItem.league))} · ${escapeHtml(dt)}</span>
+            <span>${activeItem.badge ? escapeHtml(activeItem.badge) : `xG ${escapeHtml(activeItem.xg || "-")}`}</span>
           </div>
           <div class="pick-match">
-            <span>${escapeHtml(c.match)}</span>
+            <span>${escapeHtml(activeItem.match)}</span>
             <span class="pick-check">${isSel ? "✓" : ""}</span>
           </div>
           <div class="pick-metrics">
-            <span class="pill accent">${escapeHtml(selLbl)} @ ${Number(c.odds).toFixed(2)}</span>
+            <span class="pill accent">${escapeHtml(selLbl)} @ ${Number(activeItem.odds).toFixed(2)}</span>
             <span class="pill green">EV +${evPct}%</span>
             <span class="pill">Prob ${probPct}%</span>
-            <span class="pill">Min ${Number(c.min_odds || 1).toFixed(2)}</span>
+            <span class="pill">Min ${Number(activeItem.min_odds || 1).toFixed(2)}</span>
           </div>
-          ${c.reason ? `<div class="pick-reason">${escapeHtml(c.reason)}</div>` : ""}
+          ${altHtml}
+          ${fairHtml}
+          ${activeItem.reason ? `<div class="pick-reason">${escapeHtml(activeItem.reason)}</div>` : ""}
         </div>`;
     })
     .join("");
 
+  container.querySelectorAll(".alt-pill").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const key = btn.dataset.altKey;
+      const idx = parseInt(btn.dataset.altIdx || "0", 10);
+      const base = list.find((item) => getLegKey(item) === key);
+      const midStr = base && base.match_id != null ? String(base.match_id) : "";
+      const alts = midStr && altsByMatch[midStr] ? altsByMatch[midStr] : [];
+      const chosen = alts[idx];
+      if (!chosen) return;
+      state.selectedAltByMatch[key] = chosen;
+      const selIdx = state.selectedLegs.findIndex((l) => getLegKey(l) === key);
+      if (selIdx >= 0) {
+        state.selectedLegs[selIdx] = chosen;
+      }
+      haptic("light");
+      renderBuilder();
+    });
+  });
+
   container.querySelectorAll(".pick-card").forEach((el) => {
     el.addEventListener("click", () => {
       const key = el.dataset.key;
-      const found = list.find((item) => getLegKey(item) === key);
+      const base = list.find((item) => getLegKey(item) === key);
+      const found = state.selectedAltByMatch[key] || base;
       if (found) toggleLegSelection(found);
     });
   });
 
   renderTicketDock();
-  try {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  } catch {}
 }
 
 function segClass(visual) {
@@ -820,6 +1100,33 @@ function bindEvents() {
     state.selectedLegs = [];
     renderBuilder();
   });
+
+  const planInput = document.getElementById("planBudgetInput");
+  if (planInput) {
+    planInput.addEventListener("input", (e) => {
+      const val = parseFloat(e.target.value);
+      if (!isNaN(val) && val >= 1) {
+        state.planBudgetEur = Math.min(50000, Math.round(val * 100) / 100);
+        renderPlan();
+      }
+    });
+  }
+  document.querySelectorAll(".plan-budget-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.planBudgetEur = Number(btn.dataset.pbudget || 20);
+      renderPlan();
+    });
+  });
+  document.querySelectorAll(".plan-num-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.planNumSlips = parseInt(btn.dataset.pnum || "3", 10) || 3;
+      renderPlan();
+    });
+  });
+  const btnSavePlan = document.getElementById("btnSavePlan");
+  if (btnSavePlan) {
+    btnSavePlan.addEventListener("click", saveCurrentPlan);
+  }
 
   document.getElementById("btnSaveSlip").addEventListener("click", saveCurrentSlip);
   document.getElementById("btnSaveBudget").addEventListener("click", saveDefaultBudget);

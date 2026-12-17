@@ -65,8 +65,9 @@
       <!-- TAB 1: COSTRUTTORE SCHEDINA -->
       <section class="tab-view active" id="view-builder">
         <div class="mode-switch" role="tablist">
-          <button class="seg-btn active" data-bmode="mix" type="button">🔀 Modalità Mix</button>
-          <button class="seg-btn" data-bmode="profilo" type="button">🎯 Profili Rigidi</button>
+          <button class="seg-btn active" data-bmode="mix" type="button">🔀 Mix</button>
+          <button class="seg-btn" data-bmode="profilo" type="button">🎛 Profili</button>
+          <button class="seg-btn" data-bmode="piano" type="button">🎯 Piano +EV</button>
         </div>
 
         <div id="mixPresetsBar" class="chip-row">
@@ -86,7 +87,35 @@
 
         <div id="profileCutsBanner" class="cuts-banner hidden"></div>
 
-        <div class="filter-bar">
+        <div id="planSection" class="plan-section hidden">
+          <div class="plan-controls card">
+            <div class="card-title">🎯 Piano di Allocazione +EV (Zero Sovrapposizioni)</div>
+            <div class="plan-input-row">
+              <label for="planBudgetInput" class="plan-lbl">Budget totale (€):</label>
+              <div class="stake-custom">
+                <input type="number" id="planBudgetInput" min="1" max="50000" step="0.5" value="20" />
+                <span class="eur-lbl">€</span>
+              </div>
+            </div>
+            <div class="chip-row compact">
+              <button class="chip-btn sm plan-budget-chip" data-pbudget="10" type="button">10 €</button>
+              <button class="chip-btn sm plan-budget-chip active" data-pbudget="20" type="button">20 €</button>
+              <button class="chip-btn sm plan-budget-chip" data-pbudget="30" type="button">30 €</button>
+              <button class="chip-btn sm plan-budget-chip" data-pbudget="50" type="button">50 €</button>
+              <button class="chip-btn sm plan-budget-chip" data-pbudget="100" type="button">100 €</button>
+            </div>
+            <div class="chip-row compact">
+              <button class="chip-btn sm plan-num-chip" data-pnum="2" type="button">2 Schedine</button>
+              <button class="chip-btn sm plan-num-chip active" data-pnum="3" type="button">3 Schedine</button>
+              <button class="chip-btn sm plan-num-chip" data-pnum="4" type="button">4 Schedine</button>
+            </div>
+            <div id="planSummaryBox" class="plan-summary-box"></div>
+            <button class="btn-primary plan-save-btn" id="btnSavePlan" type="button">💾 Salva tutto il Piano su Neon</button>
+          </div>
+          <div id="planSlipsList" class="cards-stack"></div>
+        </div>
+
+        <div class="filter-bar" id="builderFilterBar">
           <div class="chip-row compact" id="leagueFilterBar">
             <button class="chip-btn sm active" data-lg="ALL" type="button">🌍 Tutti</button>
             <button class="chip-btn sm" data-lg="IT" type="button">🇮🇹 Italia</button>

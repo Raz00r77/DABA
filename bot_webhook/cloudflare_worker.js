@@ -1688,6 +1688,200 @@ function formatMatchDossierTab(pool, matchId, tab = "ov", profKey = "conservativ
   };
 }
 
+function buildBettingPlan(pool, budgetEur = 20, numSlips = 3, todayRome = null) {
+  const budget = Math.max(1, Math.min(50000, Math.round(Number(budgetEur || 20) * 100) / 100));
+  const nSlips = [2, 3, 4].includes(Number(numSlips)) ? Number(numSlips) : 3;
+  const today = todayRome || getRomeDateStr();
+
+  const templates = {
+    2: [
+      { key: "ancora", label: "🛡 Ancora (Base)", profile: "conservativo", targetLegs: 2, weight: 0.60 },
+      { key: "motore", label: "⚖️ Motore +EV", profile: "equilibrato", targetLegs: 3, weight: 0.40 },
+    ],
+    3: [
+      { key: "ancora", label: "🛡 Ancora (Base)", profile: "conservativo", targetLegs: 2, weight: 0.50 },
+      { key: "motore", label: "⚖️ Motore +EV", profile: "equilibrato", targetLegs: 3, weight: 0.35 },
+      { key: "booster", label: "🚀 Booster Value", profile: "aggressivo", targetLegs: 3, weight: 0.15 },
+    ],
+    4: [
+      { key: "ancora", label: "🛡 Ancora (Base)", profile: "conservativo", targetLegs: 2, weight: 0.35 },
+      { key: "motore1", label: "⚖️ Motore +EV #1", profile: "equilibrato", targetLegs: 2, weight: 0.30 },
+      { key: "motore2", label: "⚖️ Motore +EV #2", profile: "equilibrato", targetLegs: 3, weight: 0.20 },
+      { key: "booster", label: "🚀 Booster Value", profile: "aggressivo", targetLegs: 3, weight: 0.15 },
+    ],
+  };
+
+  const slots = templates[nSlips];
+  const allRanked = ((pool && pool.ranked_candidates) || []).filter((c) => isFutureMatch(c, today, 7));
+  const usedMatches = new Set();
+
+  const legMatchKey = (c) =>
+    c && c.match_id != null
+      ? `id:${c.match_id}`
+      : `m:${String(c?.match || "").toLowerCase()}|${String(c?.match_date || "").slice(0, 10)}`;
+
+  const built = [];
+  for (const slot of slots) {
+    const strictPool = ((pool && pool.profile_singles && pool.profile_singles[slot.profile]) || []).filter(
+      (c) => isFutureMatch(c, today, 7) && !usedMatches.has(legMatchKey(c))
+    );
+    const chosen = [];
+    for (const c of strictPool) {
+      const mk = legMatchKey(c);
+      if (usedMatches.has(mk)) continue;
+      usedMatches.add(mk);
+      chosen.push(c);
+      if (chosen.length >= slot.targetLegs) break;
+    }
+
+    if (chosen.length < slot.targetLegs) {
+      const fallback = allRanked
+        .filter((c) => !usedMatches.has(legMatchKey(c)))
+        .sort((a, b) => {
+          if (slot.profile === "conservativo") {
+            return Number(b.model_prob || 0) - Number(a.model_prob || 0);
+          }
+          if (slot.profile === "aggressivo") {
+            return Number(b.odds || 1) * Number(b.ev || 0) - Number(a.odds || 1) * Number(a.ev || 0);
+          }
+          return Number(b.ev || 0) - Number(a.ev || 0);
+        });
+      for (const c of fallback) {
+        const mk = legMatchKey(c);
+        if (usedMatches.has(mk)) continue;
+        if (slot.profile === "conservativo" && Number(c.odds || 0) > 1.75 && chosen.length >= 1) continue;
+        usedMatches.add(mk);
+        chosen.push(c);
+        if (chosen.length >= slot.targetLegs) break;
+      }
+    }
+
+    if (chosen.length > 0) {
+      built.push({ ...slot, legs: chosen });
+    }
+  }
+
+  if (!built.length) {
+    return { budget, numSlips: nSlips, slips: [], totalMatches: 0, expectedReturn: 0, expectedProfit: 0, weightedEvPct: 0 };
+  }
+
+  const totalWeight = built.reduce((acc, s) => acc + s.weight, 0) || 1;
+  let allocated = 0;
+  const slips = built.map((s, idx) => {
+    let stake = Math.max(0.5, Math.round((budget * (s.weight / totalWeight)) * 100) / 100);
+    if (idx === built.length - 1) {
+      stake = Math.max(0.5, Math.round((budget - allocated) * 100) / 100);
+    } else {
+      allocated = Math.round((allocated + stake) * 100) / 100;
+    }
+    let totalOdds = 1.0;
+    let totalProb = 1.0;
+    for (const lg of s.legs) {
+      totalOdds *= Math.max(1.01, Number(lg.odds) || 1.01);
+      totalProb *= Math.max(0.01, Number(lg.model_prob) || 0.5);
+    }
+    const payout = Math.round(stake * totalOdds * 100) / 100;
+    const evPct = (totalProb * totalOdds - 1.0) * 100;
+    const expRet = stake * totalProb * totalOdds;
+    return {
+      index: idx + 1,
+      key: s.key,
+      label: s.label,
+      profile: s.profile,
+      weightPct: Math.round((s.weight / totalWeight) * 100),
+      stakeEur: stake,
+      totalOdds: Math.round(totalOdds * 100) / 100,
+      combinedProbPct: Math.round(totalProb * 1000) / 10,
+      evPct: Math.round(evPct * 10) / 10,
+      potentialPayout: payout,
+      expectedReturn: expRet,
+      legs: s.legs,
+    };
+  });
+
+  const exactBudget = Math.round(slips.reduce((a, s) => a + s.stakeEur, 0) * 100) / 100;
+  const expectedReturn = slips.reduce((a, s) => a + s.expectedReturn, 0);
+  const expectedProfit = expectedReturn - exactBudget;
+  const weightedEvPct = exactBudget > 0 ? (expectedProfit / exactBudget) * 100 : 0;
+
+  return {
+    budget: exactBudget,
+    numSlips: slips.length,
+    requestedSlips: nSlips,
+    slips,
+    totalMatches: usedMatches.size,
+    expectedReturn: Math.round(expectedReturn * 100) / 100,
+    expectedProfit: Math.round(expectedProfit * 100) / 100,
+    weightedEvPct: Math.round(weightedEvPct * 10) / 10,
+  };
+}
+
+function formatBettingPlanMessage(plan) {
+  if (!plan || !plan.slips || !plan.slips.length) {
+    return (
+      "⏳ <b>Nessun piano generabile al momento</b>.\n" +
+      "Non ci sono abbastanza eventi futuri +EV nel pool attuale. Riprova dopo il prossimo aggiornamento."
+    );
+  }
+  const lines = [
+    `🎯 <b>PIANO DI ALLOCAZIONE +EV (${plan.numSlips} Schedine · ${plan.budget.toFixed(2)} €)</b>`,
+    `<i>${plan.totalMatches} partite distinte · 0 sovrapposizioni tra schedine</i>`,
+    "",
+  ];
+  for (const s of plan.slips) {
+    lines.push(
+      `<b>${s.index}. ${s.label}</b> — <b>${s.stakeEur.toFixed(2)} €</b> (${s.weightPct}%) · Quota <b>${s.totalOdds.toFixed(2)}</b> → 🏆 <b>${s.potentialPayout.toFixed(2)} €</b> (EV ${s.evPct >= 0 ? "+" : ""}${s.evPct.toFixed(1)}%)`
+    );
+    for (const lg of s.legs) {
+      const dt = formatDateIt(lg.match_date, lg.kickoff_time);
+      lines.push(
+        `   • ${escapeHtml(lg.match)} (${escapeHtml(dt)}) → <code>${escapeHtml(humanizeSelection(lg))}</code> @ <b>${Number(lg.odds).toFixed(2)}</b>`
+      );
+    }
+    lines.push("");
+  }
+
+  const bestCover = plan.slips.find((s) => s.potentialPayout >= plan.budget);
+  const coverText = bestCover
+    ? `Basta centrare la <b>Schedina ${bestCover.index}</b> (${bestCover.potentialPayout.toFixed(2)} €) per coprire l'intero piano.`
+    : `Centrando le prime 2 schedine chiudi il ciclo in profitto.`;
+
+  lines.push("━━━━━━━━━━━━━━━━━━━━");
+  lines.push(
+    `📈 <b>Valore Atteso del Ciclo:</b> ${plan.weightedEvPct >= 0 ? "+" : ""}${plan.weightedEvPct.toFixed(1)}% (${plan.expectedProfit >= 0 ? "+" : ""}${plan.expectedProfit.toFixed(2)} € teorici)`
+  );
+  lines.push(`🎯 <b>Copertura:</b> ${coverText}`);
+  lines.push(
+    `🧭 <b>Disciplina:</b> mantieni il budget costante (mai raddoppiare dopo una perdita). Per un importo su misura scrivi <code>/piano 35</code> o <code>/piano 50 4</code>.`
+  );
+  lines.push(DISCLAIMER);
+  return lines.join("\n");
+}
+
+function buildBettingPlanKeyboard(plan) {
+  const b = Number(plan?.budget || 20);
+  const n = Number(plan?.requestedSlips || plan?.numSlips || 3);
+  const bStr = Number.isInteger(b) ? String(b) : b.toFixed(2);
+  return {
+    inline_keyboard: [
+      [
+        { text: `${n === 2 ? "• " : ""}2 Schedine`, callback_data: `piano:cfg:${bStr}:2` },
+        { text: `${n === 3 ? "• " : ""}3 Schedine`, callback_data: `piano:cfg:${bStr}:3` },
+        { text: `${n === 4 ? "• " : ""}4 Schedine`, callback_data: `piano:cfg:${bStr}:4` },
+      ],
+      [
+        { text: `${b === 10 ? "• " : ""}10 €`, callback_data: `piano:cfg:10:${n}` },
+        { text: `${b === 20 ? "• " : ""}20 €`, callback_data: `piano:cfg:20:${n}` },
+        { text: `${b === 50 ? "• " : ""}50 €`, callback_data: `piano:cfg:50:${n}` },
+        { text: `${b === 100 ? "• " : ""}100 €`, callback_data: `piano:cfg:100:${n}` },
+      ],
+      [
+        { text: `💾 Salva tutto il Piano (${plan?.numSlips || n} schedine)`, callback_data: `piano:save:${bStr}:${n}` },
+      ],
+    ],
+  };
+}
+
 function formatHelp(savedStake) {
   return (
     "⚡ <b>GUIDA COMPLETA — RUNNER-01 · KRONOS // BETTING SYNDICATE</b>\n" +
@@ -1710,7 +1904,8 @@ function formatHelp(savedStake) {
     "• 🔥 <b>Aggressivo</b>: <code>/schedina aggressivo</code> (quota 2.00–3.50 · EV ≥ +2.5% · 1–4 leg)\n" +
     "• 💣 <b>Bomba</b>: <code>/schedina bomba</code> (quota 3.00–5.00 · EV ≥ +3.5% · solo leghe calibrate)\n\n" +
     "📌 <b>3. BET TRACKER &amp; ALTRI COMANDI UTILI</b>\n" +
-    "• <code>/app</code> — <b>Terminale RUNNER-01 (Mini App)</b>: costruttore schedine visuale, tracker live, bilancio KPI e Radar.\n" +
+    "• <code>/piano 25</code> o <code>/piano 50 4</code> — <b>Piano di Allocazione +EV</b>: divide il tuo budget personalizzato su 2, 3 o 4 schedine senza partite duplicate, con salvataggio in 1 click.\n" +
+    "• <code>/app</code> — <b>Terminale RUNNER-01 (Mini App)</b>: costruttore schedine visuale, Piano +EV, tracker live, bilancio KPI e Radar.\n" +
     "• <code>/unlock &lt;password&gt;</code> — Sblocca l'accesso al terminale RUNNER-01 (valido su Bot e Mini App).\n" +
     "• <code>/mieschedine</code> — <b>Bet Tracker personale</b>: schedine aperte, chiuse, KPI (Win Rate, Netto €, ROI%) e dettaglio evento per evento. Premi <b>📌 Salva</b> sotto ogni schedina per ricevere la notifica automatica nel gruppo all'esito!\n" +
     "• <code>/bilancio</code> — Riepilogo rendimento personale suddiviso per profilo.\n" +
@@ -2245,6 +2440,35 @@ async function handleMiniAppApi(request, url, env) {
       return jsonResponse({ ok: true, saved }, 201, origin);
     }
 
+    if (request.method === "POST" && path === "/api/me/plan/save") {
+      const body = await readJsonBody();
+      const rawSlips = Array.isArray(body.slips) ? body.slips : [];
+      if (!rawSlips.length || rawSlips.length > 4) {
+        return jsonResponse({ ok: false, error: "Il piano deve contenere tra 1 e 4 schedine." }, 400, origin);
+      }
+      const notifyChatId = await resolveNotifyChatId(env, userId);
+      const savedSlips = [];
+      for (const s of rawSlips) {
+        const legs = Array.isArray(s?.legs) ? s.legs : [];
+        if (!legs.length || legs.length > 20) continue;
+        const stakeEur = parseStake(s.stakeEur, 5);
+        const saved = await saveUserSlip(env, {
+          userId,
+          displayName: auth.displayName,
+          chatId: notifyChatId,
+          mode: "piano",
+          profileName: String(s.profileName || "piano"),
+          stakeEur,
+          legs,
+        });
+        if (saved) savedSlips.push(saved);
+      }
+      if (!savedSlips.length) {
+        return jsonResponse({ ok: false, error: "Impossibile salvare il piano su Neon." }, 500, origin);
+      }
+      return jsonResponse({ ok: true, savedSlips, count: savedSlips.length }, 201, origin);
+    }
+
     const delMatch = path.match(/^\/api\/me\/slips\/(\d+)$/);
     if (request.method === "DELETE" && delMatch) {
       const slipId = parseInt(delMatch[1], 10);
@@ -2550,6 +2774,45 @@ export default {
             parse_mode: "HTML",
             reply_markup: propsKeyboard(category || "ALL", lfRaw || "ALL"),
           });
+        } catch {}
+      } else if (data.startsWith("piano:") && chatId && msgId) {
+        const [, action, budgetRaw, numRaw] = data.split(":");
+        const budget = parseStake(budgetRaw, 20);
+        const numSlips = parseInt(numRaw || "3", 10) || 3;
+        try {
+          const pool = await fetchJson(weeklyUrl);
+          const plan = buildBettingPlan(pool, budget, numSlips);
+          if (action === "save") {
+            const savedIds = [];
+            for (const s of plan.slips) {
+              const saved = await saveUserSlip(env, {
+                userId: cbUserId,
+                displayName: cbDisplayName,
+                chatId,
+                mode: "piano",
+                profileName: `piano_${s.key}`,
+                stakeEur: s.stakeEur,
+                legs: s.legs,
+              });
+              if (saved && saved.id) savedIds.push(`#${saved.id}`);
+            }
+            const confirmMsg = savedIds.length
+              ? `✅ <b>Piano salvato su Neon!</b> (${savedIds.join(", ")}) — Tutte le schedine sono ora tracciate in <code>/mieschedine</code>.`
+              : `⚠️ Impossibile salvare il piano su Neon in questo momento.`;
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+              chat_id: chatId,
+              text: confirmMsg,
+              parse_mode: "HTML",
+            });
+          } else {
+            await tgApi(env.TELEGRAM_BOT_TOKEN, "editMessageText", {
+              chat_id: chatId,
+              message_id: msgId,
+              text: formatBettingPlanMessage(plan),
+              parse_mode: "HTML",
+              reply_markup: buildBettingPlanKeyboard(plan),
+            });
+          }
         } catch {}
       } else if (data.startsWith("m:") && chatId && msgId) {
         const [, targetId, tab, profKey] = data.split(":");
@@ -2871,6 +3134,25 @@ export default {
             ],
           ],
         };
+      } else if (cmd === "/piano" || cmd === "/plan") {
+        const defaultStake = await getUserDefaultStake(env, userId, 5);
+        let budgetEur = Math.max(10, Math.round(defaultStake * 4 * 100) / 100);
+        let numSlips = 3;
+        const numericArgs = [];
+        for (const a of args) {
+          const val = parseFloat(String(a).replace("€", "").replace(",", "."));
+          if (!isNaN(val) && val > 0) numericArgs.push(val);
+        }
+        if (numericArgs.length >= 1) {
+          budgetEur = Math.max(1, Math.min(50000, Math.round(numericArgs[0] * 100) / 100));
+        }
+        if (numericArgs.length >= 2 && [2, 3, 4].includes(Math.round(numericArgs[1]))) {
+          numSlips = Math.round(numericArgs[1]);
+        }
+        const pool = await fetchJson(weeklyUrl);
+        const plan = buildBettingPlan(pool, budgetEur, numSlips);
+        reply = formatBettingPlanMessage(plan);
+        replyMarkup = plan.slips.length ? buildBettingPlanKeyboard(plan) : null;
       } else if (cmd === "/singole") {
         let stakeEur = await getUserDefaultStake(env, userId, 5);
         let strictProf = null;
