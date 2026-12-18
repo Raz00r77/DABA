@@ -1709,6 +1709,14 @@ async function ensureBotCommandsSynced(env) {
   _commandsSynced = true;
   try {
     await tgApi(env.TELEGRAM_BOT_TOKEN, "setMyCommands", { commands: BOT_MENU_COMMANDS });
+    await tgApi(env.TELEGRAM_BOT_TOKEN, "setMyCommands", {
+      commands: BOT_MENU_COMMANDS,
+      scope: { type: "all_group_chats" },
+    });
+    await tgApi(env.TELEGRAM_BOT_TOKEN, "setMyCommands", {
+      commands: BOT_MENU_COMMANDS,
+      scope: { type: "all_private_chats" },
+    });
   } catch {}
 }
 
@@ -3163,6 +3171,7 @@ export default {
           ],
         };
       } else if (cmd === "/piano" || cmd === "/plan") {
+        await ensureBotCommandsSynced(env);
         const defaultStake = await getUserDefaultStake(env, userId, 5);
         let budgetEur = Math.max(10, Math.round(defaultStake * 4 * 100) / 100);
         let numSlips = 3;
