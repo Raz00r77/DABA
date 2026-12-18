@@ -1688,6 +1688,30 @@ function formatMatchDossierTab(pool, matchId, tab = "ov", profKey = "conservativ
   };
 }
 
+let _commandsSynced = false;
+const BOT_MENU_COMMANDS = [
+  { command: "app", description: "Apri Terminale RUNNER-01 (Mini App)" },
+  { command: "piano", description: "Piano +EV personalizzato (2-4 schedine)" },
+  { command: "schedina", description: "Genera schedina Mix o per Profilo" },
+  { command: "mieschedine", description: "Bet Tracker schedine salvate & KPI" },
+  { command: "singole", description: "Migliori Singole +EV" },
+  { command: "match", description: "Dossier partita, reparti e arbitro" },
+  { command: "props", description: "Marcatori, Tiri in porta e Cartellini" },
+  { command: "radar", description: "Value & Trap Radar sharp" },
+  { command: "setbudget", description: "Salva la tua puntata predefinita (€)" },
+  { command: "bilancio", description: "Riepilogo rendimento personale" },
+  { command: "stats", description: "Statistiche globali del modello" },
+  { command: "help", description: "Guida completa comandi RUNNER-01" },
+];
+
+async function ensureBotCommandsSynced(env) {
+  if (_commandsSynced || !env?.TELEGRAM_BOT_TOKEN) return;
+  _commandsSynced = true;
+  try {
+    await tgApi(env.TELEGRAM_BOT_TOKEN, "setMyCommands", { commands: BOT_MENU_COMMANDS });
+  } catch {}
+}
+
 function buildBettingPlan(pool, budgetEur = 20, numSlips = 3, todayRome = null) {
   const budget = Math.max(1, Math.min(50000, Math.round(Number(budgetEur || 20) * 100) / 100));
   const nSlips = [2, 3, 4].includes(Number(numSlips)) ? Number(numSlips) : 3;
@@ -2928,10 +2952,14 @@ export default {
             inline_keyboard: [[getMiniAppButton(isPrivate, env, "⚡ Apri Terminale RUNNER-01")]],
           };
         } else if (cmd === "/start" || cmd === "/help") {
+        await ensureBotCommandsSynced(env);
         const saved = await getUserDefaultStake(env, userId, 5);
         reply = formatHelp(saved);
         replyMarkup = {
           inline_keyboard: [
+            [
+              { text: "🎯 Piano +EV (3 schedine)", callback_data: `piano:cfg:${Math.max(10, Math.round(saved * 4))}:3` },
+            ],
             [
               { text: "🛡 Safe (2)", callback_data: `slip:safe:${saved}:0` },
               { text: "⚡ Smart (4)", callback_data: `slip:smart:${saved}:0` },
