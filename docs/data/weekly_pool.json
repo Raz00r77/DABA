@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-17 16:39 UTC",
+  "updated_at": "2026-12-18 16:21 UTC",
   "default_mode": "mix",
   "matches_count": 44,
   "singles": [
@@ -21,27 +21,6 @@
         "SHARP_CONFIRMED"
       ],
       "reason": "💎 SHARP VALUE · xG 1.8-1.5, prob 66% vs quota 1.89 (EV +25.0%)",
-      "recommended_stake_pct": 0.03,
-      "recommended_stake_units": 3.0
-    },
-    {
-      "match_id": 158384,
-      "league": "N1",
-      "match_date": "2026-12-19",
-      "kickoff_time": "",
-      "match": "Excelsior - AZ Alkmaar",
-      "market": "DOUBLE_CHANCE",
-      "selection": "1X",
-      "odds": 2.19,
-      "min_odds": 1.82,
-      "model_prob": 0.5614,
-      "ev": 0.2295,
-      "xg": "1.59-2.02",
-      "badge": "🔥 SHARP STEAM",
-      "tags": [
-        "SHARP_CONFIRMED"
-      ],
-      "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)",
       "recommended_stake_pct": 0.03,
       "recommended_stake_units": 3.0
     },
@@ -99,6 +78,25 @@
       "badge": "",
       "tags": [],
       "reason": "xG 1.9-1.6, prob 48% vs quota 2.55 (EV +23.7%)",
+      "recommended_stake_pct": 0.03,
+      "recommended_stake_units": 3.0
+    },
+    {
+      "match_id": 170287,
+      "league": "I2",
+      "match_date": "2026-12-19",
+      "kickoff_time": "",
+      "match": "Padova - Cesena",
+      "market": "BTTS",
+      "selection": "YES",
+      "odds": 1.75,
+      "min_odds": 1.45,
+      "model_prob": 0.7052,
+      "ev": 0.2341,
+      "xg": "1.82-1.80",
+      "badge": "",
+      "tags": [],
+      "reason": "xG 1.8-1.8, prob 71% vs quota 1.75 (EV +23.4%)",
       "recommended_stake_pct": 0.03,
       "recommended_stake_units": 3.0
     }
@@ -336,10 +334,10 @@
     "superbomba": {
       "profile": "SUPERBOMBA (9 Eventi · Alto Moltiplicatore)",
       "legs_count": 8,
-      "total_odds": 111.15,
-      "min_acceptable_odds": 21.46,
-      "combined_prob": 0.0466,
-      "expected_value": 4.1796,
+      "total_odds": 111.73,
+      "min_acceptable_odds": 20.83,
+      "combined_prob": 0.048,
+      "expected_value": 4.363,
       "recommended_stake_pct": 0.002,
       "recommended_stake_units": 0.2,
       "legs": [
@@ -414,25 +412,6 @@
           "reason": "xG 1.8-1.8, prob 71% vs quota 1.75 (EV +23.4%)"
         },
         {
-          "match_id": 158384,
-          "league": "N1",
-          "match_date": "2026-12-19",
-          "kickoff_time": "",
-          "match": "Excelsior - AZ Alkmaar",
-          "market": "DOUBLE_CHANCE",
-          "selection": "1X",
-          "odds": 2.19,
-          "min_odds": 1.82,
-          "model_prob": 0.5614,
-          "ev": 0.2295,
-          "xg": "1.59-2.02",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)"
-        },
-        {
           "match_id": 170288,
           "league": "I2",
           "match_date": "2026-12-19",
@@ -467,31 +446,48 @@
           "reason": "xG tot attesi 3.76 (1.9-1.9), prob 72% (EV +22.3%)"
         },
         {
-          "match_id": 30095,
+          "match_id": 27306,
           "league": "I1",
-          "match_date": "2026-12-20",
+          "match_date": "2026-12-19",
           "kickoff_time": "",
-          "match": "Genoa - Udinese",
+          "match": "Roma - Juventus",
           "market": "TOTALS",
-          "selection": "OVER_1.5",
-          "odds": 1.39,
-          "min_odds": 1.21,
-          "model_prob": 0.8439,
-          "ev": 0.173,
-          "xg": "1.80-1.46",
+          "selection": "OVER_2.5",
+          "odds": 1.8,
+          "min_odds": 1.5,
+          "model_prob": 0.682,
+          "ev": 0.2276,
+          "xg": "1.89-1.62",
           "badge": "",
           "tags": [],
-          "reason": "xG tot attesi 3.25 (1.8-1.5), prob 84% (EV +17.3%)"
+          "reason": "xG tot attesi 3.52 (1.9-1.6), prob 68% (EV +22.8%)"
+        },
+        {
+          "match_id": 31728,
+          "league": "E0",
+          "match_date": "2026-12-19",
+          "kickoff_time": "",
+          "match": "Liverpool - Tottenham",
+          "market": "TOTALS",
+          "selection": "OVER_2.5",
+          "odds": 1.7,
+          "min_odds": 1.43,
+          "model_prob": 0.7148,
+          "ev": 0.2152,
+          "xg": "2.16-1.55",
+          "badge": "",
+          "tags": [],
+          "reason": "xG tot attesi 3.70 (2.2-1.5), prob 71% (EV +21.5%)"
         }
       ]
     },
     "jackpot": {
       "profile": "JACKPOT (12 Eventi · Multipla Gigante)",
       "legs_count": 11,
-      "total_odds": 493.28,
-      "min_acceptable_odds": 61.35,
-      "combined_prob": 0.0163,
-      "expected_value": 7.0405,
+      "total_odds": 492.26,
+      "min_acceptable_odds": 55.87,
+      "combined_prob": 0.0179,
+      "expected_value": 7.8115,
       "recommended_stake_pct": 0.001,
       "recommended_stake_units": 0.1,
       "legs": [
@@ -566,25 +562,6 @@
           "reason": "xG 1.8-1.8, prob 71% vs quota 1.75 (EV +23.4%)"
         },
         {
-          "match_id": 158384,
-          "league": "N1",
-          "match_date": "2026-12-19",
-          "kickoff_time": "",
-          "match": "Excelsior - AZ Alkmaar",
-          "market": "DOUBLE_CHANCE",
-          "selection": "1X",
-          "odds": 2.19,
-          "min_odds": 1.82,
-          "model_prob": 0.5614,
-          "ev": 0.2295,
-          "xg": "1.59-2.02",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)"
-        },
-        {
           "match_id": 170288,
           "league": "I2",
           "match_date": "2026-12-19",
@@ -653,40 +630,55 @@
           "reason": "xG 1.6-1.7, prob 66% vs quota 1.86 (EV +22.8%)"
         },
         {
-          "match_id": 31568,
+          "match_id": 34755,
+          "league": "SP1",
+          "match_date": "2026-12-20",
+          "kickoff_time": "",
+          "match": "Celta Vigo - Atletico Madrid",
+          "market": "BTTS",
+          "selection": "YES",
+          "odds": 1.88,
+          "min_odds": 1.56,
+          "model_prob": 0.6524,
+          "ev": 0.2265,
+          "xg": "1.56-1.69",
+          "badge": "",
+          "tags": [],
+          "reason": "xG 1.6-1.7, prob 65% vs quota 1.88 (EV +22.7%)"
+        },
+        {
+          "match_id": 31728,
           "league": "E0",
           "match_date": "2026-12-19",
           "kickoff_time": "",
-          "match": "Brentford - Newcastle",
+          "match": "Liverpool - Tottenham",
           "market": "TOTALS",
           "selection": "OVER_2.5",
-          "odds": 1.66,
-          "min_odds": 1.41,
-          "model_prob": 0.721,
-          "ev": 0.1969,
-          "xg": "2.15-1.59",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG tot attesi 3.74 (2.2-1.6), prob 72% (EV +19.7%)"
-        },
-        {
-          "match_id": 32700,
-          "league": "D1",
-          "match_date": "2026-12-20",
-          "kickoff_time": "",
-          "match": "Union Berlin - Hoffenheim",
-          "market": "TOTALS",
-          "selection": "OVER_1.5",
-          "odds": 1.11,
-          "min_odds": 1.12,
-          "model_prob": 0.9071,
-          "ev": 0.0069,
-          "xg": "1.80-2.10",
+          "odds": 1.7,
+          "min_odds": 1.43,
+          "model_prob": 0.7148,
+          "ev": 0.2152,
+          "xg": "2.16-1.55",
           "badge": "",
           "tags": [],
-          "reason": "xG tot attesi 3.90 (1.8-2.1), prob 91% (EV +0.7%)"
+          "reason": "xG tot attesi 3.70 (2.2-1.5), prob 71% (EV +21.5%)"
+        },
+        {
+          "match_id": 27307,
+          "league": "I1",
+          "match_date": "2026-12-20",
+          "kickoff_time": "",
+          "match": "Fiorentina - Bologna",
+          "market": "TOTALS",
+          "selection": "OVER_1.5",
+          "odds": 1.26,
+          "min_odds": 1.18,
+          "model_prob": 0.867,
+          "ev": 0.0925,
+          "xg": "1.83-1.63",
+          "badge": "",
+          "tags": [],
+          "reason": "xG tot attesi 3.46 (1.8-1.6), prob 87% (EV +9.2%)"
         }
       ]
     }
@@ -761,25 +753,6 @@
       "badge": "",
       "tags": [],
       "reason": "xG 1.8-1.8, prob 71% vs quota 1.75 (EV +23.4%)"
-    },
-    {
-      "match_id": 158384,
-      "league": "N1",
-      "match_date": "2026-12-19",
-      "kickoff_time": "",
-      "match": "Excelsior - AZ Alkmaar",
-      "market": "DOUBLE_CHANCE",
-      "selection": "1X",
-      "odds": 2.19,
-      "min_odds": 1.82,
-      "model_prob": 0.5614,
-      "ev": 0.2295,
-      "xg": "1.59-2.02",
-      "badge": "🔥 SHARP STEAM",
-      "tags": [
-        "SHARP_CONFIRMED"
-      ],
-      "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)"
     },
     {
       "match_id": 170288,
@@ -867,25 +840,6 @@
       "reason": "xG 1.6-1.7, prob 65% vs quota 1.88 (EV +22.7%)"
     },
     {
-      "match_id": 31568,
-      "league": "E0",
-      "match_date": "2026-12-19",
-      "kickoff_time": "",
-      "match": "Brentford - Newcastle",
-      "market": "TOTALS",
-      "selection": "OVER_2.5",
-      "odds": 1.66,
-      "min_odds": 1.41,
-      "model_prob": 0.721,
-      "ev": 0.1969,
-      "xg": "2.15-1.59",
-      "badge": "🔥 SHARP STEAM",
-      "tags": [
-        "SHARP_CONFIRMED"
-      ],
-      "reason": "🔥 SHARP STEAM · xG tot attesi 3.74 (2.2-1.6), prob 72% (EV +19.7%)"
-    },
-    {
       "match_id": 31728,
       "league": "E0",
       "match_date": "2026-12-19",
@@ -920,6 +874,23 @@
       "reason": "xG tot attesi 3.51 (1.7-1.8), prob 68% (EV +21.8%)"
     },
     {
+      "match_id": 158384,
+      "league": "N1",
+      "match_date": "2026-12-19",
+      "kickoff_time": "",
+      "match": "Excelsior - AZ Alkmaar",
+      "market": "DOUBLE_CHANCE",
+      "selection": "1X",
+      "odds": 2.19,
+      "min_odds": 1.82,
+      "model_prob": 0.5614,
+      "ev": 0.2295,
+      "xg": "1.59-2.02",
+      "badge": "",
+      "tags": [],
+      "reason": "xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)"
+    },
+    {
       "match_id": 27304,
       "league": "I1",
       "match_date": "2026-12-19",
@@ -952,6 +923,23 @@
       "badge": "",
       "tags": [],
       "reason": "xG 1.8-1.6, prob 68% vs quota 1.77 (EV +20.7%)"
+    },
+    {
+      "match_id": 31568,
+      "league": "E0",
+      "match_date": "2026-12-19",
+      "kickoff_time": "",
+      "match": "Brentford - Newcastle",
+      "market": "TOTALS",
+      "selection": "OVER_2.5",
+      "odds": 1.66,
+      "min_odds": 1.41,
+      "model_prob": 0.721,
+      "ev": 0.1969,
+      "xg": "2.15-1.59",
+      "badge": "",
+      "tags": [],
+      "reason": "xG tot attesi 3.74 (2.2-1.6), prob 72% (EV +19.7%)"
     },
     {
       "match_id": 32670,
@@ -1380,13 +1368,1285 @@
       "model_prob": 0.7249,
       "ev": 0.1164,
       "xg": "2.86-1.45",
-      "badge": "🔥 SHARP STEAM",
+      "badge": "💎 SHARP VALUE",
       "tags": [
         "SHARP_CONFIRMED"
       ],
-      "reason": "🔥 SHARP STEAM · xG 2.9-1.4, prob 72% vs quota 1.54 (EV +11.6%)"
+      "reason": "💎 SHARP VALUE · xG 2.9-1.4, prob 72% vs quota 1.54 (EV +11.6%)"
     }
   ],
+  "match_alternatives": {
+    "31839": [
+      {
+        "match_id": 31839,
+        "league": "E0",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Nottingham Forest - Everton",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.89,
+        "min_odds": 1.54,
+        "model_prob": 0.6613,
+        "ev": 0.2499,
+        "xg": "1.83-1.51",
+        "badge": "💎 SHARP VALUE",
+        "tags": [
+          "SHARP_CONFIRMED"
+        ],
+        "reason": "💎 SHARP VALUE · xG 1.8-1.5, prob 66% vs quota 1.89 (EV +25.0%)"
+      },
+      {
+        "match_id": 31839,
+        "league": "E0",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Nottingham Forest - Everton",
+        "market": "COMBO",
+        "selection": "X2_O1.5",
+        "odds": 2.6,
+        "min_odds": 2.2,
+        "model_prob": 0.4636,
+        "ev": 0.2053,
+        "xg": "1.83-1.51",
+        "badge": "💎 SHARP VALUE",
+        "tags": [
+          "SHARP_CONFIRMED"
+        ],
+        "reason": "💎 SHARP VALUE · xG 1.8-1.5, prob 46% vs quota 2.60 (EV +20.5%)"
+      },
+      {
+        "match_id": 31839,
+        "league": "E0",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Nottingham Forest - Everton",
+        "market": "TOTALS",
+        "selection": "OVER_1.5",
+        "odds": 1.3,
+        "min_odds": 1.19,
+        "model_prob": 0.8537,
+        "ev": 0.1098,
+        "xg": "1.83-1.51",
+        "badge": "💎 SHARP VALUE",
+        "tags": [
+          "SHARP_CONFIRMED"
+        ],
+        "reason": "💎 SHARP VALUE · xG tot attesi 3.34 (1.8-1.5), prob 85% (EV +11.0%)"
+      }
+    ],
+    "170289": [
+      {
+        "match_id": 170289,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Vicenza - Sudtirol",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.82,
+        "min_odds": 1.49,
+        "model_prob": 0.6831,
+        "ev": 0.2432,
+        "xg": "1.75-1.70",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.7-1.7, prob 68% vs quota 1.82 (EV +24.3%)"
+      }
+    ],
+    "31773": [
+      {
+        "match_id": 31773,
+        "league": "E0",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Brighton - Ipswich",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.94,
+        "min_odds": 1.59,
+        "model_prob": 0.6412,
+        "ev": 0.2439,
+        "xg": "2.47-1.18",
+        "badge": "📈 xG UNDERVALUED",
+        "tags": [],
+        "reason": "📈 xG UNDERVALUED · xG 2.5-1.2, prob 64% vs quota 1.94 (EV +24.4%)"
+      },
+      {
+        "match_id": 31773,
+        "league": "E0",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Brighton - Ipswich",
+        "market": "TOTALS",
+        "selection": "OVER_3.5",
+        "odds": 2.39,
+        "min_odds": 2.06,
+        "model_prob": 0.495,
+        "ev": 0.183,
+        "xg": "2.47-1.18",
+        "badge": "📈 xG UNDERVALUED",
+        "tags": [],
+        "reason": "📈 xG UNDERVALUED · xG tot attesi 3.65 (2.5-1.2), prob 50% (EV +18.3%)"
+      }
+    ],
+    "170287": [
+      {
+        "match_id": 170287,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Padova - Cesena",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.75,
+        "min_odds": 1.45,
+        "model_prob": 0.7052,
+        "ev": 0.2341,
+        "xg": "1.82-1.80",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-1.8, prob 71% vs quota 1.75 (EV +23.4%)"
+      },
+      {
+        "match_id": 170287,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Padova - Cesena",
+        "market": "1X2",
+        "selection": "HOME",
+        "odds": 3.06,
+        "min_odds": 2.56,
+        "model_prob": 0.3985,
+        "ev": 0.2195,
+        "xg": "1.82-1.80",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-1.8, prob 40% vs quota 3.06 (EV +21.9%)"
+      },
+      {
+        "match_id": 170287,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Padova - Cesena",
+        "market": "COMBO",
+        "selection": "1X_O1.5",
+        "odds": 2.19,
+        "min_odds": 1.87,
+        "model_prob": 0.5444,
+        "ev": 0.1923,
+        "xg": "1.82-1.80",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-1.8, prob 54% vs quota 2.19 (EV +19.2%)"
+      }
+    ],
+    "170288": [
+      {
+        "match_id": 170288,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Juve Stabia - Mantova",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.85,
+        "min_odds": 1.53,
+        "model_prob": 0.6656,
+        "ev": 0.2313,
+        "xg": "1.70-1.72",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.43 (1.7-1.7), prob 67% (EV +23.1%)"
+      },
+      {
+        "match_id": 170288,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Juve Stabia - Mantova",
+        "market": "1X2",
+        "selection": "HOME",
+        "odds": 3.08,
+        "min_odds": 2.61,
+        "model_prob": 0.3905,
+        "ev": 0.2028,
+        "xg": "1.70-1.72",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.7-1.7, prob 39% vs quota 3.08 (EV +20.3%)"
+      }
+    ],
+    "172209": [
+      {
+        "match_id": 172209,
+        "league": "B1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Westerlo - Gent",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.69,
+        "min_odds": 1.41,
+        "model_prob": 0.7239,
+        "ev": 0.2233,
+        "xg": "1.89-1.86",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.76 (1.9-1.9), prob 72% (EV +22.3%)"
+      },
+      {
+        "match_id": 172209,
+        "league": "B1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Westerlo - Gent",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.59,
+        "min_odds": 1.41,
+        "model_prob": 0.7241,
+        "ev": 0.1514,
+        "xg": "1.89-1.86",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.9-1.9, prob 72% vs quota 1.59 (EV +15.1%)"
+      },
+      {
+        "match_id": 172209,
+        "league": "B1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Westerlo - Gent",
+        "market": "1X2",
+        "selection": "HOME",
+        "odds": 2.95,
+        "min_odds": 2.54,
+        "model_prob": 0.4012,
+        "ev": 0.1836,
+        "xg": "1.89-1.86",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.9-1.9, prob 40% vs quota 2.95 (EV +18.4%)"
+      }
+    ],
+    "27306": [
+      {
+        "match_id": 27306,
+        "league": "I1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Roma - Juventus",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.8,
+        "min_odds": 1.5,
+        "model_prob": 0.682,
+        "ev": 0.2276,
+        "xg": "1.89-1.62",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.52 (1.9-1.6), prob 68% (EV +22.8%)"
+      },
+      {
+        "match_id": 27306,
+        "league": "I1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Roma - Juventus",
+        "market": "COMBO",
+        "selection": "X2_O1.5",
+        "odds": 2.55,
+        "min_odds": 2.1,
+        "model_prob": 0.485,
+        "ev": 0.2369,
+        "xg": "1.89-1.62",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.9-1.6, prob 48% vs quota 2.55 (EV +23.7%)"
+      },
+      {
+        "match_id": 27306,
+        "league": "I1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Roma - Juventus",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.69,
+        "min_odds": 1.48,
+        "model_prob": 0.6891,
+        "ev": 0.1646,
+        "xg": "1.89-1.62",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.9-1.6, prob 69% vs quota 1.69 (EV +16.5%)"
+      }
+    ],
+    "170290": [
+      {
+        "match_id": 170290,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Empoli - Sampdoria",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.86,
+        "min_odds": 1.54,
+        "model_prob": 0.6603,
+        "ev": 0.2282,
+        "xg": "1.62-1.68",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.6-1.7, prob 66% vs quota 1.86 (EV +22.8%)"
+      },
+      {
+        "match_id": 170290,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Empoli - Sampdoria",
+        "market": "DNB",
+        "selection": "HOME",
+        "odds": 2.44,
+        "min_odds": 2.03,
+        "model_prob": 0.5016,
+        "ev": 0.2239,
+        "xg": "1.62-1.68",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.6-1.7, prob 50% vs quota 2.44 (EV +22.4%)"
+      }
+    ],
+    "34755": [
+      {
+        "match_id": 34755,
+        "league": "SP1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Celta Vigo - Atletico Madrid",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.88,
+        "min_odds": 1.56,
+        "model_prob": 0.6524,
+        "ev": 0.2265,
+        "xg": "1.56-1.69",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.6-1.7, prob 65% vs quota 1.88 (EV +22.7%)"
+      },
+      {
+        "match_id": 34755,
+        "league": "SP1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Celta Vigo - Atletico Madrid",
+        "market": "DOUBLE_CHANCE",
+        "selection": "1X",
+        "odds": 1.95,
+        "min_odds": 1.66,
+        "model_prob": 0.6129,
+        "ev": 0.1951,
+        "xg": "1.56-1.69",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.6-1.7, prob 61% vs quota 1.95 (EV +19.5%)"
+      }
+    ],
+    "31728": [
+      {
+        "match_id": 31728,
+        "league": "E0",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Liverpool - Tottenham",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.7,
+        "min_odds": 1.43,
+        "model_prob": 0.7148,
+        "ev": 0.2152,
+        "xg": "2.16-1.55",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.70 (2.2-1.5), prob 71% (EV +21.5%)"
+      },
+      {
+        "match_id": 31728,
+        "league": "E0",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Liverpool - Tottenham",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.64,
+        "min_odds": 1.45,
+        "model_prob": 0.7025,
+        "ev": 0.152,
+        "xg": "2.16-1.55",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 2.2-1.5, prob 70% vs quota 1.64 (EV +15.2%)"
+      }
+    ],
+    "170291": [
+      {
+        "match_id": 170291,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Ascoli - Modena",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.79,
+        "min_odds": 1.5,
+        "model_prob": 0.6805,
+        "ev": 0.2181,
+        "xg": "1.71-1.79",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.51 (1.7-1.8), prob 68% (EV +21.8%)"
+      },
+      {
+        "match_id": 170291,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Ascoli - Modena",
+        "market": "1X2",
+        "selection": "HOME",
+        "odds": 3.24,
+        "min_odds": 2.7,
+        "model_prob": 0.3776,
+        "ev": 0.2234,
+        "xg": "1.71-1.79",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.7-1.8, prob 38% vs quota 3.24 (EV +22.3%)"
+      }
+    ],
+    "158384": [
+      {
+        "match_id": 158384,
+        "league": "N1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Excelsior - AZ Alkmaar",
+        "market": "DOUBLE_CHANCE",
+        "selection": "1X",
+        "odds": 2.19,
+        "min_odds": 1.82,
+        "model_prob": 0.5614,
+        "ev": 0.2295,
+        "xg": "1.59-2.02",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)"
+      }
+    ],
+    "27304": [
+      {
+        "match_id": 27304,
+        "league": "I1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Sassuolo - Parma",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.84,
+        "min_odds": 1.55,
+        "model_prob": 0.6594,
+        "ev": 0.2132,
+        "xg": "1.90-1.45",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.9-1.5, prob 66% vs quota 1.84 (EV +21.3%)"
+      }
+    ],
+    "27307": [
+      {
+        "match_id": 27307,
+        "league": "I1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Fiorentina - Bologna",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.77,
+        "min_odds": 1.5,
+        "model_prob": 0.6821,
+        "ev": 0.2074,
+        "xg": "1.83-1.63",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-1.6, prob 68% vs quota 1.77 (EV +20.7%)"
+      }
+    ],
+    "31568": [
+      {
+        "match_id": 31568,
+        "league": "E0",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Brentford - Newcastle",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.66,
+        "min_odds": 1.41,
+        "model_prob": 0.721,
+        "ev": 0.1969,
+        "xg": "2.15-1.59",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.74 (2.2-1.6), prob 72% (EV +19.7%)"
+      },
+      {
+        "match_id": 31568,
+        "league": "E0",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Brentford - Newcastle",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.63,
+        "min_odds": 1.44,
+        "model_prob": 0.7097,
+        "ev": 0.1568,
+        "xg": "2.15-1.59",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 2.2-1.6, prob 71% vs quota 1.63 (EV +15.7%)"
+      },
+      {
+        "match_id": 31568,
+        "league": "E0",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Brentford - Newcastle",
+        "market": "COMBO",
+        "selection": "X2_O1.5",
+        "odds": 2.7,
+        "min_odds": 2.33,
+        "model_prob": 0.4383,
+        "ev": 0.1833,
+        "xg": "2.15-1.59",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 2.2-1.6, prob 44% vs quota 2.70 (EV +18.3%)"
+      }
+    ],
+    "32670": [
+      {
+        "match_id": 32670,
+        "league": "D1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Freiburg - Stuttgart",
+        "market": "TOTALS",
+        "selection": "OVER_3.5",
+        "odds": 2.32,
+        "min_odds": 1.94,
+        "model_prob": 0.5251,
+        "ev": 0.2181,
+        "xg": "2.09-1.70",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.79 (2.1-1.7), prob 53% (EV +21.8%)"
+      }
+    ],
+    "30129": [
+      {
+        "match_id": 30129,
+        "league": "I1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Atalanta - Napoli",
+        "market": "DNB",
+        "selection": "HOME",
+        "odds": 2.25,
+        "min_odds": 1.89,
+        "model_prob": 0.5398,
+        "ev": 0.2145,
+        "xg": "1.94-1.85",
+        "badge": "📈 xG UNDERVALUED",
+        "tags": [],
+        "reason": "📈 xG UNDERVALUED · xG 1.9-1.8, prob 54% vs quota 2.25 (EV +21.4%)"
+      },
+      {
+        "match_id": 30129,
+        "league": "I1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Atalanta - Napoli",
+        "market": "TOTALS",
+        "selection": "OVER_3.5",
+        "odds": 2.28,
+        "min_odds": 1.94,
+        "model_prob": 0.5247,
+        "ev": 0.1962,
+        "xg": "1.94-1.85",
+        "badge": "📈 xG UNDERVALUED",
+        "tags": [],
+        "reason": "📈 xG UNDERVALUED · xG tot attesi 3.79 (1.9-1.8), prob 52% (EV +19.6%)"
+      },
+      {
+        "match_id": 30129,
+        "league": "I1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Atalanta - Napoli",
+        "market": "COMBO",
+        "selection": "1X_O1.5",
+        "odds": 2.07,
+        "min_odds": 1.81,
+        "model_prob": 0.5649,
+        "ev": 0.1693,
+        "xg": "1.94-1.85",
+        "badge": "📈 xG UNDERVALUED",
+        "tags": [],
+        "reason": "📈 xG UNDERVALUED · xG 1.9-1.8, prob 56% vs quota 2.07 (EV +16.9%)"
+      }
+    ],
+    "27305": [
+      {
+        "match_id": 27305,
+        "league": "I1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Milan - Como",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.83,
+        "min_odds": 1.56,
+        "model_prob": 0.6542,
+        "ev": 0.1971,
+        "xg": "1.82-1.54",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.37 (1.8-1.5), prob 65% (EV +19.7%)"
+      },
+      {
+        "match_id": 27305,
+        "league": "I1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Milan - Como",
+        "market": "COMBO",
+        "selection": "1_O1.5",
+        "odds": 3.14,
+        "min_odds": 2.66,
+        "model_prob": 0.3828,
+        "ev": 0.2021,
+        "xg": "1.82-1.54",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-1.5, prob 38% vs quota 3.14 (EV +20.2%)"
+      },
+      {
+        "match_id": 27305,
+        "league": "I1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Milan - Como",
+        "market": "1X2",
+        "selection": "HOME",
+        "odds": 2.7,
+        "min_odds": 2.33,
+        "model_prob": 0.4369,
+        "ev": 0.1797,
+        "xg": "1.82-1.54",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-1.5, prob 44% vs quota 2.70 (EV +18.0%)"
+      }
+    ],
+    "32700": [
+      {
+        "match_id": 32700,
+        "league": "D1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Union Berlin - Hoffenheim",
+        "market": "DOUBLE_CHANCE",
+        "selection": "1X",
+        "odds": 2.09,
+        "min_odds": 1.77,
+        "model_prob": 0.5771,
+        "ev": 0.2061,
+        "xg": "1.80-2.10",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-2.1, prob 58% vs quota 2.09 (EV +20.6%)"
+      },
+      {
+        "match_id": 32700,
+        "league": "D1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Union Berlin - Hoffenheim",
+        "market": "TOTALS",
+        "selection": "OVER_3.5",
+        "odds": 2.2,
+        "min_odds": 1.86,
+        "model_prob": 0.5472,
+        "ev": 0.2038,
+        "xg": "1.80-2.10",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.90 (1.8-2.1), prob 55% (EV +20.4%)"
+      }
+    ],
+    "30095": [
+      {
+        "match_id": 30095,
+        "league": "I1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Genoa - Udinese",
+        "market": "TOTALS",
+        "selection": "OVER_1.5",
+        "odds": 1.39,
+        "min_odds": 1.21,
+        "model_prob": 0.8439,
+        "ev": 0.173,
+        "xg": "1.80-1.46",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.25 (1.8-1.5), prob 84% (EV +17.3%)"
+      },
+      {
+        "match_id": 30095,
+        "league": "I1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Genoa - Udinese",
+        "market": "COMBO",
+        "selection": "X2_O1.5",
+        "odds": 2.6,
+        "min_odds": 2.24,
+        "model_prob": 0.4556,
+        "ev": 0.1845,
+        "xg": "1.80-1.46",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-1.5, prob 46% vs quota 2.60 (EV +18.4%)"
+      }
+    ],
+    "170393": [
+      {
+        "match_id": 170393,
+        "league": "B1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Charleroi - Genk",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.72,
+        "min_odds": 1.47,
+        "model_prob": 0.6916,
+        "ev": 0.1895,
+        "xg": "1.91-1.65",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.57 (1.9-1.7), prob 69% (EV +18.9%)"
+      }
+    ],
+    "27302": [
+      {
+        "match_id": 27302,
+        "league": "I1",
+        "match_date": "2026-12-18",
+        "kickoff_time": "",
+        "match": "Frosinone - Lazio",
+        "market": "1X2",
+        "selection": "HOME",
+        "odds": 3.05,
+        "min_odds": 2.54,
+        "model_prob": 0.4012,
+        "ev": 0.2238,
+        "xg": "2.07-2.08",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 2.1-2.1, prob 40% vs quota 3.05 (EV +22.4%)"
+      },
+      {
+        "match_id": 27302,
+        "league": "I1",
+        "match_date": "2026-12-18",
+        "kickoff_time": "",
+        "match": "Frosinone - Lazio",
+        "market": "TOTALS",
+        "selection": "OVER_3.5",
+        "odds": 1.99,
+        "min_odds": 1.71,
+        "model_prob": 0.5948,
+        "ev": 0.1836,
+        "xg": "2.07-2.08",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 4.15 (2.1-2.1), prob 59% (EV +18.4%)"
+      },
+      {
+        "match_id": 27302,
+        "league": "I1",
+        "match_date": "2026-12-18",
+        "kickoff_time": "",
+        "match": "Frosinone - Lazio",
+        "market": "DNB",
+        "selection": "HOME",
+        "odds": 2.26,
+        "min_odds": 1.98,
+        "model_prob": 0.5153,
+        "ev": 0.1645,
+        "xg": "2.07-2.08",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 2.1-2.1, prob 52% vs quota 2.26 (EV +16.4%)"
+      }
+    ],
+    "31924": [
+      {
+        "match_id": 31924,
+        "league": "E0",
+        "match_date": "2026-12-21",
+        "kickoff_time": "",
+        "match": "Chelsea - Aston Villa",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.56,
+        "min_odds": 1.37,
+        "model_prob": 0.7446,
+        "ev": 0.1616,
+        "xg": "2.25-1.64",
+        "badge": "💎 SHARP VALUE",
+        "tags": [
+          "SHARP_CONFIRMED"
+        ],
+        "reason": "💎 SHARP VALUE · xG tot attesi 3.89 (2.2-1.6), prob 74% (EV +16.2%)"
+      },
+      {
+        "match_id": 31924,
+        "league": "E0",
+        "match_date": "2026-12-21",
+        "kickoff_time": "",
+        "match": "Chelsea - Aston Villa",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.57,
+        "min_odds": 1.4,
+        "model_prob": 0.7267,
+        "ev": 0.1409,
+        "xg": "2.25-1.64",
+        "badge": "💎 SHARP VALUE",
+        "tags": [
+          "SHARP_CONFIRMED"
+        ],
+        "reason": "💎 SHARP VALUE · xG 2.2-1.6, prob 73% vs quota 1.57 (EV +14.1%)"
+      }
+    ],
+    "158390": [
+      {
+        "match_id": 158390,
+        "league": "N1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Go Ahead Eagles - Ajax",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.58,
+        "min_odds": 1.36,
+        "model_prob": 0.7476,
+        "ev": 0.1812,
+        "xg": "1.80-2.19",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-2.2, prob 75% vs quota 1.58 (EV +18.1%)"
+      }
+    ],
+    "170384": [
+      {
+        "match_id": 170384,
+        "league": "P1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Alverca - Gil Vicente",
+        "market": "TOTALS",
+        "selection": "OVER_1.5",
+        "odds": 1.35,
+        "min_odds": 1.18,
+        "model_prob": 0.8632,
+        "ev": 0.1654,
+        "xg": "1.71-1.71",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.42 (1.7-1.7), prob 86% (EV +16.5%)"
+      }
+    ],
+    "168719": [
+      {
+        "match_id": 168719,
+        "league": "I2",
+        "match_date": "2026-12-18",
+        "kickoff_time": "",
+        "match": "Verona - Cremonese",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.84,
+        "min_odds": 1.58,
+        "model_prob": 0.6449,
+        "ev": 0.1866,
+        "xg": "1.93-1.37",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.9-1.4, prob 64% vs quota 1.84 (EV +18.7%)"
+      }
+    ],
+    "170286": [
+      {
+        "match_id": 170286,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Benevento - Pisa",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.74,
+        "min_odds": 1.5,
+        "model_prob": 0.6794,
+        "ev": 0.1821,
+        "xg": "1.89-1.57",
+        "badge": "📈 xG UNDERVALUED",
+        "tags": [],
+        "reason": "📈 xG UNDERVALUED · xG 1.9-1.6, prob 68% vs quota 1.74 (EV +18.2%)"
+      }
+    ],
+    "172113": [
+      {
+        "match_id": 172113,
+        "league": "I2",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Palermo - Virtus Entella",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.73,
+        "min_odds": 1.5,
+        "model_prob": 0.6803,
+        "ev": 0.1769,
+        "xg": "2.23-1.28",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.51 (2.2-1.3), prob 68% (EV +17.7%)"
+      },
+      {
+        "match_id": 172113,
+        "league": "I2",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Palermo - Virtus Entella",
+        "market": "DOUBLE_CHANCE",
+        "selection": "X2",
+        "odds": 2.64,
+        "min_odds": 2.28,
+        "model_prob": 0.4467,
+        "ev": 0.1792,
+        "xg": "2.23-1.28",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 2.2-1.3, prob 45% vs quota 2.64 (EV +17.9%)"
+      }
+    ],
+    "31808": [
+      {
+        "match_id": 31808,
+        "league": "E0",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Sunderland - Crystal Palace",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.8,
+        "min_odds": 1.56,
+        "model_prob": 0.6552,
+        "ev": 0.1794,
+        "xg": "1.83-1.48",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-1.5, prob 66% vs quota 1.80 (EV +17.9%)"
+      }
+    ],
+    "27308": [
+      {
+        "match_id": 27308,
+        "league": "I1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Torino - Cagliari",
+        "market": "TOTALS",
+        "selection": "OVER_1.5",
+        "odds": 1.33,
+        "min_odds": 1.18,
+        "model_prob": 0.8627,
+        "ev": 0.1474,
+        "xg": "1.98-1.44",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.42 (2.0-1.4), prob 86% (EV +14.7%)"
+      },
+      {
+        "match_id": 27308,
+        "league": "I1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Torino - Cagliari",
+        "market": "COMBO",
+        "selection": "X2_O1.5",
+        "odds": 2.79,
+        "min_odds": 2.4,
+        "model_prob": 0.4257,
+        "ev": 0.1876,
+        "xg": "1.98-1.44",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 2.0-1.4, prob 43% vs quota 2.79 (EV +18.8%)"
+      }
+    ],
+    "34850": [
+      {
+        "match_id": 34850,
+        "league": "SP1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Getafe - Levante",
+        "market": "TOTALS",
+        "selection": "OVER_1.5",
+        "odds": 1.36,
+        "min_odds": 1.21,
+        "model_prob": 0.8425,
+        "ev": 0.1458,
+        "xg": "1.70-1.54",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.24 (1.7-1.5), prob 84% (EV +14.6%)"
+      },
+      {
+        "match_id": 34850,
+        "league": "SP1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Getafe - Levante",
+        "market": "COMBO",
+        "selection": "X2_O1.5",
+        "odds": 2.38,
+        "min_odds": 2.08,
+        "model_prob": 0.4902,
+        "ev": 0.1667,
+        "xg": "1.70-1.54",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.7-1.5, prob 49% vs quota 2.38 (EV +16.7%)"
+      }
+    ],
+    "34623": [
+      {
+        "match_id": 34623,
+        "league": "SP1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Osasuna - Villarreal",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.64,
+        "min_odds": 1.44,
+        "model_prob": 0.7079,
+        "ev": 0.1609,
+        "xg": "1.77-1.86",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.8-1.9, prob 71% vs quota 1.64 (EV +16.1%)"
+      }
+    ],
+    "34916": [
+      {
+        "match_id": 34916,
+        "league": "SP1",
+        "match_date": "2026-12-21",
+        "kickoff_time": "",
+        "match": "Athletic Bilbao - Real Betis",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.65,
+        "min_odds": 1.45,
+        "model_prob": 0.7032,
+        "ev": 0.1603,
+        "xg": "2.10-1.58",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 2.1-1.6, prob 70% vs quota 1.65 (EV +16.0%)"
+      }
+    ],
+    "32441": [
+      {
+        "match_id": 32441,
+        "league": "D1",
+        "match_date": "2026-12-18",
+        "kickoff_time": "",
+        "match": "Bayern Munich - Werder Bremen",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.61,
+        "min_odds": 1.44,
+        "model_prob": 0.7079,
+        "ev": 0.1397,
+        "xg": "2.94-1.36",
+        "badge": "🔥 SHARP STEAM",
+        "tags": [
+          "SHARP_CONFIRMED"
+        ],
+        "reason": "🔥 SHARP STEAM · xG 2.9-1.4, prob 71% vs quota 1.61 (EV +14.0%)"
+      }
+    ],
+    "34579": [
+      {
+        "match_id": 34579,
+        "league": "SP1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Valencia - Espanyol",
+        "market": "COMBO",
+        "selection": "X2_O1.5",
+        "odds": 2.49,
+        "min_odds": 2.15,
+        "model_prob": 0.475,
+        "ev": 0.1827,
+        "xg": "1.91-1.60",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.9-1.6, prob 48% vs quota 2.49 (EV +18.3%)"
+      },
+      {
+        "match_id": 34579,
+        "league": "SP1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Valencia - Espanyol",
+        "market": "TOTALS",
+        "selection": "OVER_1.5",
+        "odds": 1.3,
+        "min_odds": 1.17,
+        "model_prob": 0.872,
+        "ev": 0.1337,
+        "xg": "1.91-1.60",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.51 (1.9-1.6), prob 87% (EV +13.4%)"
+      }
+    ],
+    "170285": [
+      {
+        "match_id": 170285,
+        "league": "I2",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Carrarese - Avellino",
+        "market": "TOTALS",
+        "selection": "OVER_1.5",
+        "odds": 1.29,
+        "min_odds": 1.16,
+        "model_prob": 0.8779,
+        "ev": 0.1324,
+        "xg": "2.00-1.56",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.56 (2.0-1.6), prob 88% (EV +13.2%)"
+      }
+    ],
+    "170362": [
+      {
+        "match_id": 170362,
+        "league": "E1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Middlesbrough - Portsmouth",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.74,
+        "min_odds": 1.53,
+        "model_prob": 0.6646,
+        "ev": 0.1564,
+        "xg": "2.15-1.28",
+        "badge": "⚠️ TRAP ALERT",
+        "tags": [],
+        "reason": "⚠️ TRAP ALERT · xG tot attesi 3.42 (2.1-1.3), prob 66% (EV +15.6%)"
+      }
+    ],
+    "27309": [
+      {
+        "match_id": 27309,
+        "league": "I1",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Venezia - Monza",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.71,
+        "min_odds": 1.51,
+        "model_prob": 0.674,
+        "ev": 0.1525,
+        "xg": "1.88-1.54",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.9-1.5, prob 67% vs quota 1.71 (EV +15.2%)"
+      }
+    ],
+    "31883": [
+      {
+        "match_id": 31883,
+        "league": "E0",
+        "match_date": "2026-12-20",
+        "kickoff_time": "",
+        "match": "Arsenal - Man United",
+        "market": "TOTALS",
+        "selection": "OVER_3.5",
+        "odds": 2.18,
+        "min_odds": 1.94,
+        "model_prob": 0.5249,
+        "ev": 0.1443,
+        "xg": "2.43-1.37",
+        "badge": "🔥 SHARP STEAM",
+        "tags": [
+          "SHARP_CONFIRMED"
+        ],
+        "reason": "🔥 SHARP STEAM · xG tot attesi 3.79 (2.4-1.4), prob 52% (EV +14.4%)"
+      }
+    ],
+    "32561": [
+      {
+        "match_id": 32561,
+        "league": "D1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Leverkusen - Eintracht Frankfurt",
+        "market": "BTTS",
+        "selection": "YES",
+        "odds": 1.54,
+        "min_odds": 1.41,
+        "model_prob": 0.7249,
+        "ev": 0.1164,
+        "xg": "2.86-1.45",
+        "badge": "💎 SHARP VALUE",
+        "tags": [
+          "SHARP_CONFIRMED"
+        ],
+        "reason": "💎 SHARP VALUE · xG 2.9-1.4, prob 72% vs quota 1.54 (EV +11.6%)"
+      }
+    ]
+  },
+  "fair_markets": {},
   "calibrated_leagues": [
     "B1",
     "D1",
@@ -1680,11 +2940,9 @@
           "model_prob": 0.5614,
           "ev": 0.2295,
           "xg": "1.59-2.02",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)"
+          "badge": "",
+          "tags": [],
+          "reason": "xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)"
         },
         {
           "match_id": 27306,
@@ -1775,11 +3033,11 @@
           "model_prob": 0.2549,
           "ev": 0.244,
           "xg": "2.86-1.45",
-          "badge": "🔥 SHARP STEAM",
+          "badge": "💎 SHARP VALUE",
           "tags": [
             "SHARP_CONFIRMED"
           ],
-          "reason": "🔥 SHARP STEAM · xG 2.9-1.4, prob 25% vs quota 4.88 (EV +24.4%)"
+          "reason": "💎 SHARP VALUE · xG 2.9-1.4, prob 25% vs quota 4.88 (EV +24.4%)"
         },
         {
           "match_id": 27302,
@@ -2296,27 +3554,6 @@
         "recommended_stake_units": 1.5
       },
       {
-        "match_id": 31568,
-        "league": "E0",
-        "match_date": "2026-12-19",
-        "kickoff_time": "",
-        "match": "Brentford - Newcastle",
-        "market": "TOTALS",
-        "selection": "OVER_2.5",
-        "odds": 1.66,
-        "min_odds": 1.41,
-        "model_prob": 0.721,
-        "ev": 0.1969,
-        "xg": "2.15-1.59",
-        "badge": "🔥 SHARP STEAM",
-        "tags": [
-          "SHARP_CONFIRMED"
-        ],
-        "reason": "🔥 SHARP STEAM · xG tot attesi 3.74 (2.2-1.6), prob 72% (EV +19.7%)",
-        "recommended_stake_pct": 0.015,
-        "recommended_stake_units": 1.5
-      },
-      {
         "match_id": 31728,
         "league": "E0",
         "match_date": "2026-12-19",
@@ -2332,27 +3569,6 @@
         "badge": "",
         "tags": [],
         "reason": "xG tot attesi 3.70 (2.2-1.5), prob 71% (EV +21.5%)",
-        "recommended_stake_pct": 0.015,
-        "recommended_stake_units": 1.5
-      },
-      {
-        "match_id": 158384,
-        "league": "N1",
-        "match_date": "2026-12-19",
-        "kickoff_time": "",
-        "match": "Excelsior - AZ Alkmaar",
-        "market": "DOUBLE_CHANCE",
-        "selection": "1X",
-        "odds": 2.19,
-        "min_odds": 1.82,
-        "model_prob": 0.5614,
-        "ev": 0.2295,
-        "xg": "1.59-2.02",
-        "badge": "🔥 SHARP STEAM",
-        "tags": [
-          "SHARP_CONFIRMED"
-        ],
-        "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)",
         "recommended_stake_pct": 0.015,
         "recommended_stake_units": 1.5
       },
@@ -2414,6 +3630,25 @@
         "recommended_stake_units": 1.5
       },
       {
+        "match_id": 31568,
+        "league": "E0",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Brentford - Newcastle",
+        "market": "TOTALS",
+        "selection": "OVER_2.5",
+        "odds": 1.66,
+        "min_odds": 1.41,
+        "model_prob": 0.721,
+        "ev": 0.1969,
+        "xg": "2.15-1.59",
+        "badge": "",
+        "tags": [],
+        "reason": "xG tot attesi 3.74 (2.2-1.6), prob 72% (EV +19.7%)",
+        "recommended_stake_pct": 0.015,
+        "recommended_stake_units": 1.5
+      },
+      {
         "match_id": 27304,
         "league": "I1",
         "match_date": "2026-12-19",
@@ -2450,6 +3685,25 @@
         "reason": "xG 1.8-1.6, prob 68% vs quota 1.77 (EV +20.7%)",
         "recommended_stake_pct": 0.015,
         "recommended_stake_units": 1.5
+      },
+      {
+        "match_id": 158384,
+        "league": "N1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Excelsior - AZ Alkmaar",
+        "market": "DOUBLE_CHANCE",
+        "selection": "1X",
+        "odds": 2.19,
+        "min_odds": 1.82,
+        "model_prob": 0.5614,
+        "ev": 0.2295,
+        "xg": "1.59-2.02",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)",
+        "recommended_stake_pct": 0.015,
+        "recommended_stake_units": 1.5
       }
     ],
     "aggressivo": [
@@ -2466,11 +3720,9 @@
         "model_prob": 0.5614,
         "ev": 0.2295,
         "xg": "1.59-2.02",
-        "badge": "🔥 SHARP STEAM",
-        "tags": [
-          "SHARP_CONFIRMED"
-        ],
-        "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)",
         "recommended_stake_pct": 0.008,
         "recommended_stake_units": 0.8
       },
@@ -2667,27 +3919,6 @@
         "recommended_stake_units": 0.8
       },
       {
-        "match_id": 31568,
-        "league": "E0",
-        "match_date": "2026-12-19",
-        "kickoff_time": "",
-        "match": "Brentford - Newcastle",
-        "market": "COMBO",
-        "selection": "X2_O1.5",
-        "odds": 2.7,
-        "min_odds": 2.33,
-        "model_prob": 0.4383,
-        "ev": 0.1833,
-        "xg": "2.15-1.59",
-        "badge": "🔥 SHARP STEAM",
-        "tags": [
-          "SHARP_CONFIRMED"
-        ],
-        "reason": "🔥 SHARP STEAM · xG 2.2-1.6, prob 44% vs quota 2.70 (EV +18.3%)",
-        "recommended_stake_pct": 0.008,
-        "recommended_stake_units": 0.8
-      },
-      {
         "match_id": 31773,
         "league": "E0",
         "match_date": "2026-12-20",
@@ -2743,6 +3974,25 @@
         "reason": "xG 1.9-1.9, prob 40% vs quota 2.95 (EV +18.4%)",
         "recommended_stake_pct": 0.008,
         "recommended_stake_units": 0.8
+      },
+      {
+        "match_id": 34579,
+        "league": "SP1",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Valencia - Espanyol",
+        "market": "COMBO",
+        "selection": "X2_O1.5",
+        "odds": 2.49,
+        "min_odds": 2.15,
+        "model_prob": 0.475,
+        "ev": 0.1827,
+        "xg": "1.91-1.60",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 1.9-1.6, prob 48% vs quota 2.49 (EV +18.3%)",
+        "recommended_stake_pct": 0.008,
+        "recommended_stake_units": 0.8
       }
     ],
     "bomba": [
@@ -2759,11 +4009,11 @@
         "model_prob": 0.2549,
         "ev": 0.244,
         "xg": "2.86-1.45",
-        "badge": "🔥 SHARP STEAM",
+        "badge": "💎 SHARP VALUE",
         "tags": [
           "SHARP_CONFIRMED"
         ],
-        "reason": "🔥 SHARP STEAM · xG 2.9-1.4, prob 25% vs quota 4.88 (EV +24.4%)",
+        "reason": "💎 SHARP VALUE · xG 2.9-1.4, prob 25% vs quota 4.88 (EV +24.4%)",
         "recommended_stake_pct": 0.004,
         "recommended_stake_units": 0.4
       },
@@ -2922,27 +4172,6 @@
         "recommended_stake_units": 0.4
       },
       {
-        "match_id": 31568,
-        "league": "E0",
-        "match_date": "2026-12-19",
-        "kickoff_time": "",
-        "match": "Brentford - Newcastle",
-        "market": "1X2",
-        "selection": "AWAY",
-        "odds": 4.0,
-        "min_odds": 3.47,
-        "model_prob": 0.2942,
-        "ev": 0.1768,
-        "xg": "2.15-1.59",
-        "badge": "🔥 SHARP STEAM",
-        "tags": [
-          "SHARP_CONFIRMED"
-        ],
-        "reason": "🔥 SHARP STEAM · xG 2.2-1.6, prob 29% vs quota 4.00 (EV +17.7%)",
-        "recommended_stake_pct": 0.004,
-        "recommended_stake_units": 0.4
-      },
-      {
         "match_id": 34623,
         "league": "SP1",
         "match_date": "2026-12-19",
@@ -2958,6 +4187,25 @@
         "badge": "",
         "tags": [],
         "reason": "xG 1.8-1.9, prob 33% vs quota 3.69 (EV +20.0%)",
+        "recommended_stake_pct": 0.004,
+        "recommended_stake_units": 0.4
+      },
+      {
+        "match_id": 31568,
+        "league": "E0",
+        "match_date": "2026-12-19",
+        "kickoff_time": "",
+        "match": "Brentford - Newcastle",
+        "market": "1X2",
+        "selection": "AWAY",
+        "odds": 4.0,
+        "min_odds": 3.47,
+        "model_prob": 0.2942,
+        "ev": 0.1768,
+        "xg": "2.15-1.59",
+        "badge": "",
+        "tags": [],
+        "reason": "xG 2.2-1.6, prob 29% vs quota 4.00 (EV +17.7%)",
         "recommended_stake_pct": 0.004,
         "recommended_stake_units": 0.4
       },
@@ -3724,11 +4972,9 @@
           "model_prob": 0.7774,
           "ev": 0.0106,
           "xg": "2.15-1.59",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG 2.2-1.6, prob 78% vs quota 1.30 (EV +1.1%)",
+          "badge": "",
+          "tags": [],
+          "reason": "xG 2.2-1.6, prob 78% vs quota 1.30 (EV +1.1%)",
           "recommended_stake_pct": 0.0027,
           "recommended_stake_units": 0.27
         },
@@ -3753,11 +4999,9 @@
           "model_prob": 0.721,
           "ev": 0.1969,
           "xg": "2.15-1.59",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG tot attesi 3.74 (2.2-1.6), prob 72% (EV +19.7%)",
+          "badge": "",
+          "tags": [],
+          "reason": "xG tot attesi 3.74 (2.2-1.6), prob 72% (EV +19.7%)",
           "recommended_stake_pct": 0.015,
           "recommended_stake_units": 1.5
         },
@@ -3782,11 +5026,9 @@
           "model_prob": 0.4383,
           "ev": 0.1833,
           "xg": "2.15-1.59",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG 2.2-1.6, prob 44% vs quota 2.70 (EV +18.3%)",
+          "badge": "",
+          "tags": [],
+          "reason": "xG 2.2-1.6, prob 44% vs quota 2.70 (EV +18.3%)",
           "recommended_stake_pct": 0.008,
           "recommended_stake_units": 0.8
         },
@@ -3811,11 +5053,9 @@
           "model_prob": 0.2942,
           "ev": 0.1768,
           "xg": "2.15-1.59",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG 2.2-1.6, prob 29% vs quota 4.00 (EV +17.7%)",
+          "badge": "",
+          "tags": [],
+          "reason": "xG 2.2-1.6, prob 29% vs quota 4.00 (EV +17.7%)",
           "recommended_stake_pct": 0.004,
           "recommended_stake_units": 0.4
         },
@@ -3961,11 +5201,11 @@
           "model_prob": 0.7249,
           "ev": 0.1164,
           "xg": "2.86-1.45",
-          "badge": "🔥 SHARP STEAM",
+          "badge": "💎 SHARP VALUE",
           "tags": [
             "SHARP_CONFIRMED"
           ],
-          "reason": "🔥 SHARP STEAM · xG 2.9-1.4, prob 72% vs quota 1.54 (EV +11.6%)",
+          "reason": "💎 SHARP VALUE · xG 2.9-1.4, prob 72% vs quota 1.54 (EV +11.6%)",
           "recommended_stake_pct": 0.015,
           "recommended_stake_units": 1.5
         },
@@ -3990,11 +5230,11 @@
           "model_prob": 0.3926,
           "ev": 0.1464,
           "xg": "2.86-1.45",
-          "badge": "🔥 SHARP STEAM",
+          "badge": "💎 SHARP VALUE",
           "tags": [
             "SHARP_CONFIRMED"
           ],
-          "reason": "🔥 SHARP STEAM · xG 2.9-1.4, prob 39% vs quota 2.92 (EV +14.6%)",
+          "reason": "💎 SHARP VALUE · xG 2.9-1.4, prob 39% vs quota 2.92 (EV +14.6%)",
           "recommended_stake_pct": 0.008,
           "recommended_stake_units": 0.8
         },
@@ -4019,11 +5259,11 @@
           "model_prob": 0.2549,
           "ev": 0.244,
           "xg": "2.86-1.45",
-          "badge": "🔥 SHARP STEAM",
+          "badge": "💎 SHARP VALUE",
           "tags": [
             "SHARP_CONFIRMED"
           ],
-          "reason": "🔥 SHARP STEAM · xG 2.9-1.4, prob 25% vs quota 4.88 (EV +24.4%)",
+          "reason": "💎 SHARP VALUE · xG 2.9-1.4, prob 25% vs quota 4.88 (EV +24.4%)",
           "recommended_stake_pct": 0.004,
           "recommended_stake_units": 0.4
         },
@@ -4429,20 +5669,18 @@
           "match_date": "2026-12-19",
           "kickoff_time": "",
           "match": "Excelsior - AZ Alkmaar",
-          "market": "DOUBLE_CHANCE",
-          "selection": "12",
-          "odds": 1.3,
-          "min_odds": 1.31,
-          "model_prob": 0.7758,
-          "ev": 0.0085,
+          "market": "TOTALS",
+          "selection": "OVER_2.5",
+          "odds": 1.5,
+          "min_odds": 1.46,
+          "model_prob": 0.7001,
+          "ev": 0.0502,
           "xg": "1.59-2.02",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 78% vs quota 1.30 (EV +0.9%)",
-          "recommended_stake_pct": 0.0021,
-          "recommended_stake_units": 0.21
+          "badge": "",
+          "tags": [],
+          "reason": "xG tot attesi 3.62 (1.6-2.0), prob 70% (EV +5.0%)",
+          "recommended_stake_pct": 0.0126,
+          "recommended_stake_units": 1.26
         },
         "reason": "Miglior mercato entro i cut CONSERVATIVO (quota 1.18-1.50, EV >= +0.5%)."
       },
@@ -4465,11 +5703,9 @@
           "model_prob": 0.5614,
           "ev": 0.2295,
           "xg": "1.59-2.02",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)",
+          "badge": "",
+          "tags": [],
+          "reason": "xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)",
           "recommended_stake_pct": 0.015,
           "recommended_stake_units": 1.5
         },
@@ -4494,11 +5730,9 @@
           "model_prob": 0.5614,
           "ev": 0.2295,
           "xg": "1.59-2.02",
-          "badge": "🔥 SHARP STEAM",
-          "tags": [
-            "SHARP_CONFIRMED"
-          ],
-          "reason": "🔥 SHARP STEAM · xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)",
+          "badge": "",
+          "tags": [],
+          "reason": "xG 1.6-2.0, prob 56% vs quota 2.19 (EV +22.9%)",
           "recommended_stake_pct": 0.008,
           "recommended_stake_units": 0.8
         },
@@ -11820,7 +13054,8 @@
       "prob_1": 40.1,
       "prob_x": 22.1,
       "prob_2": 37.7,
-      "prob_over25": 78.3
+      "prob_over25": 78.3,
+      "fair_markets": []
     },
     {
       "match_id": 27303,
@@ -11832,7 +13067,8 @@
       "prob_1": 25.9,
       "prob_x": 20.0,
       "prob_2": 54.1,
-      "prob_over25": 74.9
+      "prob_over25": 74.9,
+      "fair_markets": []
     },
     {
       "match_id": 32441,
@@ -11844,7 +13080,8 @@
       "prob_1": 63.6,
       "prob_x": 17.7,
       "prob_2": 18.6,
-      "prob_over25": 80.2
+      "prob_over25": 80.2,
+      "fair_markets": []
     },
     {
       "match_id": 168719,
@@ -11856,7 +13093,8 @@
       "prob_1": 48.5,
       "prob_x": 23.6,
       "prob_2": 27.9,
-      "prob_over25": 64.1
+      "prob_over25": 64.1,
+      "fair_markets": []
     },
     {
       "match_id": 27304,
@@ -11868,7 +13106,8 @@
       "prob_1": 46.4,
       "prob_x": 23.5,
       "prob_2": 30.1,
-      "prob_over25": 65.1
+      "prob_over25": 65.1,
+      "fair_markets": []
     },
     {
       "match_id": 27305,
@@ -11880,7 +13119,8 @@
       "prob_1": 43.7,
       "prob_x": 23.8,
       "prob_2": 32.5,
-      "prob_over25": 65.4
+      "prob_over25": 65.4,
+      "fair_markets": []
     },
     {
       "match_id": 27306,
@@ -11892,7 +13132,8 @@
       "prob_1": 43.6,
       "prob_x": 23.6,
       "prob_2": 32.8,
-      "prob_over25": 68.2
+      "prob_over25": 68.2,
+      "fair_markets": []
     },
     {
       "match_id": 31568,
@@ -11904,7 +13145,8 @@
       "prob_1": 48.3,
       "prob_x": 22.3,
       "prob_2": 29.4,
-      "prob_over25": 72.1
+      "prob_over25": 72.1,
+      "fair_markets": []
     },
     {
       "match_id": 31728,
@@ -11916,7 +13158,8 @@
       "prob_1": 49.8,
       "prob_x": 21.9,
       "prob_2": 28.3,
-      "prob_over25": 71.5
+      "prob_over25": 71.5,
+      "fair_markets": []
     },
     {
       "match_id": 32561,
@@ -11928,7 +13171,8 @@
       "prob_1": 60.7,
       "prob_x": 18.5,
       "prob_2": 20.8,
-      "prob_over25": 80.3
+      "prob_over25": 80.3,
+      "fair_markets": []
     },
     {
       "match_id": 32633,
@@ -11940,7 +13184,8 @@
       "prob_1": 45.3,
       "prob_x": 22.0,
       "prob_2": 32.8,
-      "prob_over25": 76.4
+      "prob_over25": 76.4,
+      "fair_markets": []
     },
     {
       "match_id": 34579,
@@ -11952,7 +13197,8 @@
       "prob_1": 44.3,
       "prob_x": 23.7,
       "prob_2": 32.1,
-      "prob_over25": 68.0
+      "prob_over25": 68.0,
+      "fair_markets": []
     },
     {
       "match_id": 34623,
@@ -11964,7 +13210,8 @@
       "prob_1": 37.8,
       "prob_x": 23.3,
       "prob_2": 39.0,
-      "prob_over25": 70.3
+      "prob_over25": 70.3,
+      "fair_markets": []
     },
     {
       "match_id": 34670,
@@ -11976,7 +13223,8 @@
       "prob_1": 64.0,
       "prob_x": 17.0,
       "prob_2": 19.1,
-      "prob_over25": 81.6
+      "prob_over25": 81.6,
+      "fair_markets": []
     },
     {
       "match_id": 158384,
@@ -11988,7 +13236,8 @@
       "prob_1": 33.7,
       "prob_x": 22.4,
       "prob_2": 43.9,
-      "prob_over25": 70.0
+      "prob_over25": 70.0,
+      "fair_markets": []
     },
     {
       "match_id": 170285,
@@ -12000,7 +13249,8 @@
       "prob_1": 46.1,
       "prob_x": 23.6,
       "prob_2": 30.2,
-      "prob_over25": 69.1
+      "prob_over25": 69.1,
+      "fair_markets": []
     },
     {
       "match_id": 170286,
@@ -12012,7 +13262,8 @@
       "prob_1": 44.3,
       "prob_x": 23.7,
       "prob_2": 32.0,
-      "prob_over25": 67.1
+      "prob_over25": 67.1,
+      "fair_markets": []
     },
     {
       "match_id": 170287,
@@ -12024,7 +13275,8 @@
       "prob_1": 39.9,
       "prob_x": 23.4,
       "prob_2": 36.7,
-      "prob_over25": 69.9
+      "prob_over25": 69.9,
+      "fair_markets": []
     },
     {
       "match_id": 170288,
@@ -12036,7 +13288,8 @@
       "prob_1": 39.1,
       "prob_x": 23.8,
       "prob_2": 37.2,
-      "prob_over25": 66.6
+      "prob_over25": 66.6,
+      "fair_markets": []
     },
     {
       "match_id": 170289,
@@ -12048,7 +13301,8 @@
       "prob_1": 39.5,
       "prob_x": 24.2,
       "prob_2": 36.3,
-      "prob_over25": 67.0
+      "prob_over25": 67.0,
+      "fair_markets": []
     },
     {
       "match_id": 170290,
@@ -12060,7 +13314,8 @@
       "prob_1": 37.7,
       "prob_x": 24.8,
       "prob_2": 37.5,
-      "prob_over25": 64.0
+      "prob_over25": 64.0,
+      "fair_markets": []
     },
     {
       "match_id": 170291,
@@ -12072,7 +13327,8 @@
       "prob_1": 37.8,
       "prob_x": 24.0,
       "prob_2": 38.2,
-      "prob_over25": 68.0
+      "prob_over25": 68.0,
+      "fair_markets": []
     },
     {
       "match_id": 170362,
@@ -12084,7 +13340,8 @@
       "prob_1": 54.1,
       "prob_x": 21.5,
       "prob_2": 24.3,
-      "prob_over25": 66.5
+      "prob_over25": 66.5,
+      "fair_markets": []
     },
     {
       "match_id": 170384,
@@ -12096,7 +13353,8 @@
       "prob_1": 39.3,
       "prob_x": 24.2,
       "prob_2": 36.6,
-      "prob_over25": 66.4
+      "prob_over25": 66.4,
+      "fair_markets": []
     },
     {
       "match_id": 170385,
@@ -12108,7 +13366,8 @@
       "prob_1": 48.7,
       "prob_x": 23.3,
       "prob_2": 28.0,
-      "prob_over25": 64.1
+      "prob_over25": 64.1,
+      "fair_markets": []
     },
     {
       "match_id": 170393,
@@ -12120,7 +13379,8 @@
       "prob_1": 43.5,
       "prob_x": 23.4,
       "prob_2": 33.1,
-      "prob_over25": 69.2
+      "prob_over25": 69.2,
+      "fair_markets": []
     },
     {
       "match_id": 27307,
@@ -12132,7 +13392,8 @@
       "prob_1": 42.3,
       "prob_x": 24.0,
       "prob_2": 33.8,
-      "prob_over25": 67.1
+      "prob_over25": 67.1,
+      "fair_markets": []
     },
     {
       "match_id": 27308,
@@ -12144,7 +13405,8 @@
       "prob_1": 47.9,
       "prob_x": 23.9,
       "prob_2": 28.3,
-      "prob_over25": 66.4
+      "prob_over25": 66.4,
+      "fair_markets": []
     },
     {
       "match_id": 27309,
@@ -12156,7 +13418,8 @@
       "prob_1": 44.2,
       "prob_x": 23.9,
       "prob_2": 31.9,
-      "prob_over25": 66.5
+      "prob_over25": 66.5,
+      "fair_markets": []
     },
     {
       "match_id": 30095,
@@ -12168,7 +13431,8 @@
       "prob_1": 44.2,
       "prob_x": 24.5,
       "prob_2": 31.3,
-      "prob_over25": 63.1
+      "prob_over25": 63.1,
+      "fair_markets": []
     },
     {
       "match_id": 30129,
@@ -12180,7 +13444,8 @@
       "prob_1": 41.9,
       "prob_x": 22.3,
       "prob_2": 35.7,
-      "prob_over25": 73.0
+      "prob_over25": 73.0,
+      "fair_markets": []
     },
     {
       "match_id": 31773,
@@ -12192,7 +13457,8 @@
       "prob_1": 61.4,
       "prob_x": 19.3,
       "prob_2": 19.3,
-      "prob_over25": 70.6
+      "prob_over25": 70.6,
+      "fair_markets": []
     },
     {
       "match_id": 31808,
@@ -12204,7 +13470,8 @@
       "prob_1": 44.7,
       "prob_x": 24.1,
       "prob_2": 31.2,
-      "prob_over25": 64.1
+      "prob_over25": 64.1,
+      "fair_markets": []
     },
     {
       "match_id": 31839,
@@ -12216,7 +13483,8 @@
       "prob_1": 44.5,
       "prob_x": 24.0,
       "prob_2": 31.5,
-      "prob_over25": 64.8
+      "prob_over25": 64.8,
+      "fair_markets": []
     },
     {
       "match_id": 31883,
@@ -12228,7 +13496,8 @@
       "prob_1": 57.1,
       "prob_x": 20.1,
       "prob_2": 22.8,
-      "prob_over25": 73.0
+      "prob_over25": 73.0,
+      "fair_markets": []
     },
     {
       "match_id": 32670,
@@ -12240,7 +13509,8 @@
       "prob_1": 45.9,
       "prob_x": 22.5,
       "prob_2": 31.6,
-      "prob_over25": 73.0
+      "prob_over25": 73.0,
+      "fair_markets": []
     },
     {
       "match_id": 32700,
@@ -12252,7 +13522,8 @@
       "prob_1": 35.7,
       "prob_x": 22.0,
       "prob_2": 42.3,
-      "prob_over25": 74.7
+      "prob_over25": 74.7,
+      "fair_markets": []
     },
     {
       "match_id": 34755,
@@ -12264,7 +13535,8 @@
       "prob_1": 37.2,
       "prob_x": 24.1,
       "prob_2": 38.7,
-      "prob_over25": 63.0
+      "prob_over25": 63.0,
+      "fair_markets": []
     },
     {
       "match_id": 34850,
@@ -12276,7 +13548,8 @@
       "prob_1": 41.4,
       "prob_x": 24.6,
       "prob_2": 34.0,
-      "prob_over25": 62.9
+      "prob_over25": 62.9,
+      "fair_markets": []
     },
     {
       "match_id": 158390,
@@ -12288,7 +13561,8 @@
       "prob_1": 35.0,
       "prob_x": 21.7,
       "prob_2": 43.3,
-      "prob_over25": 76.1
+      "prob_over25": 76.1,
+      "fair_markets": []
     },
     {
       "match_id": 172113,
@@ -12300,7 +13574,8 @@
       "prob_1": 55.3,
       "prob_x": 21.2,
       "prob_2": 23.4,
-      "prob_over25": 68.0
+      "prob_over25": 68.0,
+      "fair_markets": []
     },
     {
       "match_id": 172209,
@@ -12312,7 +13587,8 @@
       "prob_1": 40.1,
       "prob_x": 23.0,
       "prob_2": 36.9,
-      "prob_over25": 72.4
+      "prob_over25": 72.4,
+      "fair_markets": []
     },
     {
       "match_id": 31924,
@@ -12324,7 +13600,8 @@
       "prob_1": 48.2,
       "prob_x": 22.3,
       "prob_2": 29.5,
-      "prob_over25": 74.5
+      "prob_over25": 74.5,
+      "fair_markets": []
     },
     {
       "match_id": 34916,
@@ -12336,7 +13613,8 @@
       "prob_1": 47.7,
       "prob_x": 22.5,
       "prob_2": 29.8,
-      "prob_over25": 71.1
+      "prob_over25": 71.1,
+      "fair_markets": []
     }
   ]
 }
