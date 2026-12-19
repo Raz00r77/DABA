@@ -56,43 +56,43 @@ function buildCleanGroupRedirect(cmd, env) {
   const map = {
     "/schedina": {
       title: "🎟 Costruttore Schedine",
-      desc: "Per mantenere il gruppo pulito e proteggere le tue puntate, configura la schedina in privato o nella Mini App.",
+      desc: "Configura qui la tua schedina.",
       startApp: "builder",
       privateStart: "schedina",
     },
     "/piano": {
       title: "🎯 Piano di Allocazione +EV",
-      desc: "Per mantenere il gruppo pulito e gestire il tuo budget in privato, genera il piano nella Mini App o col bot.",
+      desc: "Configura qui il tuo Piano +EV.",
       startApp: "piano",
       privateStart: "piano",
     },
     "/plan": {
       title: "🎯 Piano di Allocazione +EV",
-      desc: "Per mantenere il gruppo pulito e gestire il tuo budget in privato, genera il piano nella Mini App o col bot.",
+      desc: "Configura qui il tuo Piano +EV.",
       startApp: "piano",
       privateStart: "piano",
     },
     "/mieschedine": {
       title: "📋 Le mie Schedine",
-      desc: "Le tue schedine salvate e le tue puntate sono private: consultale in Mini App o in chat privata.",
+      desc: "Consulta qui le tue schedine salvate.",
       startApp: "slips",
       privateStart: "mieschedine",
     },
     "/tracker": {
       title: "📋 Le mie Schedine",
-      desc: "Le tue schedine salvate e le tue puntate sono private: consultale in Mini App o in chat privata.",
+      desc: "Consulta qui le tue schedine salvate.",
       startApp: "slips",
       privateStart: "mieschedine",
     },
     "/bilancio": {
       title: "📊 Bilancio Personale",
-      desc: "Il tuo bilancio, ROI e storico personale sono visibili solo a te in Mini App o in chat privata.",
+      desc: "Consulta qui il tuo bilancio personale.",
       startApp: "kpi",
       privateStart: "bilancio",
     },
     "/setbudget": {
       title: "💼 Puntata Predefinita",
-      desc: "Imposta il tuo budget personale in privato o direttamente dalla Mini App.",
+      desc: "Imposta qui la tua puntata predefinita.",
       startApp: "builder",
       privateStart: "setbudget",
     },
@@ -101,8 +101,7 @@ function buildCleanGroupRedirect(cmd, env) {
   return {
     text:
       `<b>${cfg.title}</b>\n` +
-      `<i>${cfg.desc}</i>\n` +
-      `📤 Quando hai salvato una schedina, puoi condividerla nel gruppo senza esporre gli importi.`,
+      `<i>${cfg.desc}</i>`,
     replyMarkup: {
       inline_keyboard: [
         [{ text: "⚡ Apri in Mini App", url: getMiniAppStartLink(env, cfg.startApp) }],

@@ -129,15 +129,17 @@ class TestPortfolioAgentTelegram(unittest.TestCase):
             {"sha": "3", "author": "Filippo", "subject": "feat(plan): add /piano +EV allocator", "files": ["bot_webhook/cloudflare_worker.js", "docs/app/app.js"]},
             {"sha": "4", "author": "Filippo", "subject": "fix(telegram): auto-heal HTTP 400", "files": ["src/betting_agent/telegram_pub/client.py"]},
             {"sha": "5", "author": "Filippo", "subject": "test: add unit tests", "files": ["tests/test_mini_app_v2_4.py"]},
+            {"sha": "6", "author": "Filippo", "subject": "feat(auth): KRONOS KV password gate (neural), /unlock", "files": ["bot_webhook/cloudflare_worker.js"]},
         ]
         kept = filter_noteworthy_commits(commits)
-        self.assertEqual([c["sha"] for c in kept], ["3", "4"])
+        self.assertEqual([c["sha"] for c in kept], ["3", "4", "6"])
 
         msg = generate_changelog_message(kept, gemini_api_key="")
         self.assertIn("AGGIORNAMENTO RUNNER-01", msg)
         self.assertIn("Add /piano +EV allocator", msg)
         self.assertIn("Auto-heal HTTP 400", msg)
         self.assertNotIn("weekly slip pool", msg)
+        self.assertNotIn("neural", msg.lower())
 
 
 if __name__ == "__main__":

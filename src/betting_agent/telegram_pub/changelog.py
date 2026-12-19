@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import subprocess
 import urllib.request
@@ -14,6 +15,7 @@ _NOTEWORTHY_PREFIXES = ("feat", "fix", "perf", "style")
 _IGNORED_PREFIXES = ("chore", "ci", "test", "docs", "build", "refactor", "revert", "merge")
 _IGNORED_AUTHORS = ("github-actions[bot]", "dependabot[bot]")
 _USER_FACING_PATHS = ("src/betting_agent/", "bot_webhook/", "docs/app/")
+_REDACTED_LITERALS = ("neural",)
 
 
 def collect_git_commits(
@@ -93,9 +95,33 @@ def filter_noteworthy_commits(commits: list[dict[str, Any]]) -> list[dict[str, A
     return kept
 
 
+def _sanitize_subject(subject: str) -> str:
+    """Strip passwords, passcodes, tokens, or secret literals before publishing a changelog."""
+    text = str(subject or "").strip()
+    # Remove parenthetical values right after password/passcode/token/secret keywords, e.g. "password gate (neural)"
+    text = re.sub(
+        r"(?i)\b((?:password|passcode|token|secret|key)(?:\s+gate)?)\s*\([^)]*\)",
+        r"\1",
+        text,
+    )
+    # Redact key=value / key: value secrets
+    text = re.sub(
+        r"(?i)\b(password|passcode|token|secret|api[_-]?key)\s*[:=]\s*[^\s,;)]+",
+        r"\1=[REDACTED]",
+        text,
+    )
+    # Redact explicit env password or known legacy secret literals
+    env_pwd = os.environ.get("BOT_ACCESS_PASSWORD", "").strip()
+    literals = list(_REDACTED_LITERALS) + ([env_pwd] if env_pwd else [])
+    for lit in literals:
+        if len(lit) >= 4:
+            text = re.sub(re.escape(lit), "[REDACTED]", text, flags=re.IGNORECASE)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
 def _clean_subject(subject: str) -> str:
-    cleaned = re.sub(r"^[a-zA-Z]+(?:\([^)]+\))?!?:\s*", "", subject.strip())
-    return cleaned[:1].upper() + cleaned[1:] if cleaned else subject.strip()
+    cleaned = re.sub(r"^[a-zA-Z]+(?:\([^)]+\))?!?:\s*", "", _sanitize_subject(subject))
+    return cleaned[:1].upper() + cleaned[1:] if cleaned else _sanitize_subject(subject)
 
 
 def _fallback_changelog_message(commits: list[dict[str, Any]]) -> str:
@@ -129,7 +155,7 @@ def generate_changelog_message(
         return ""
 
     if gemini_api_key:
-        bullet_input = "\n".join(f"- {c['subject']}" for c in commits[:15])
+        bullet_input = "\n".join(f"- {_sanitize_subject(c['subject'])}" for c in commits[:15])
         prompt = (
             "Sei l'assistente di KRONOS // RUNNER-01 (bot Telegram & Mini App di analisi calcistica quantitativa).\n"
             "Trasforma i seguenti aggiornamenti tecnici in un breve comunicato di changelog in ITALIANO chiaro per gli utenti del gruppo Telegram.\n"
@@ -138,6 +164,7 @@ def generate_changelog_message(
             "- Inizia con: 🚀 <b>AGGIORNAMENTO RUNNER-01 — NOVITÀ LIVE</b>\n"
             "- Massimo 5-6 punti elenco brevi, chiari, orientati ai benefici per chi usa il bot e la Mini App.\n"
             "- NESSUN gergo tecnico (niente nomi di file, commit, API, KV, JSON, workflow).\n"
+            "- NON includere MAI password, codici di accesso, token o segreti.\n"
             "- Se è presente un nuovo comando (es. /piano), spiega in 1 riga come usarlo.\n"
             "- Chiudi con una riga breve che invita a provare le novità con /app o /help.\n\n"
             f"Aggiornamenti:\n{bullet_input}"
