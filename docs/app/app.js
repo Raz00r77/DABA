@@ -711,14 +711,26 @@ function renderSlips() {
             </div>
             <div>${legsHtml}</div>
             ${
-              canDel
-                ? `<div class="slip-foot"><span class="leg-meta">Salvata il ${escapeHtml(String(s.created_at || "").slice(0, 10))}</span><button class="btn-del" data-del="${s.id}" type="button">🗑 Elimina</button></div>`
+              st === "OPEN" || canDel
+                ? `<div class="slip-foot"><span class="leg-meta">Salvata il ${escapeHtml(String(s.created_at || "").slice(0, 10))}</span><div class="slip-foot-actions">${
+                    st === "OPEN"
+                      ? `<button class="btn-share" data-share="${s.id}" type="button">📤 Condividi</button>`
+                      : ""
+                  }${
+                    canDel
+                      ? `<button class="btn-del" data-del="${s.id}" type="button">🗑 Elimina</button>`
+                      : ""
+                  }</div></div>`
                 : ""
             }
           </div>
         </div>`;
     })
     .join("");
+
+  container.querySelectorAll(".btn-share").forEach((btn) => {
+    btn.addEventListener("click", () => shareSlipToGroup(Number(btn.dataset.share)));
+  });
 
   container.querySelectorAll(".btn-del").forEach((btn) => {
     btn.addEventListener("click", () => deleteSlipById(Number(btn.dataset.del)));
@@ -991,6 +1003,17 @@ async function saveDefaultBudget() {
   }
 }
 
+async function shareSlipToGroup(slipId) {
+  if (!state.initData || !slipId) return;
+  try {
+    await apiFetch(`/api/me/slips/${slipId}/share`, { method: "POST" });
+    haptic("medium");
+    showToast(`📤 Schedina #${slipId} condivisa nel gruppo!`);
+  } catch (err) {
+    showToast(err.message || "Impossibile condividere nel gruppo", true);
+  }
+}
+
 async function deleteSlipById(slipId) {
   if (!state.initData || !slipId) return;
   try {
@@ -1163,6 +1186,13 @@ function applyStartParam() {
   if (!sp) return;
   if (["builder", "slips", "kpi", "radar"].includes(sp)) {
     switchTab(sp);
+    return;
+  }
+  if (sp === "piano") {
+    state.builderMode = "piano";
+    document.querySelectorAll("[data-bmode]").forEach((b) => b.classList.toggle("active", b.dataset.bmode === "piano"));
+    switchTab("builder");
+    renderBuilder();
     return;
   }
   if (sp.startsWith("profilo_")) {

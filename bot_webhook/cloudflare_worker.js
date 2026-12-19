@@ -27,6 +27,118 @@ function getMiniAppButton(isPrivate, env, label = "⚡ Apri Terminale RUNNER-01"
   return { text: label, url: `https://t.me/${botUser}?start=app` };
 }
 
+function isCleanGroupMode(env) {
+  return String(env?.CLEAN_GROUP_MODE ?? "true").trim().toLowerCase() !== "false";
+}
+
+function getMiniAppStartLink(env, startParam = "") {
+  const base =
+    String(env?.MINIAPP_DIRECT_URL || "").trim() ||
+    `https://t.me/${env?.BOT_USERNAME || DEFAULT_BOT_USERNAME}/app`;
+  const sp = String(startParam || "").trim();
+  if (!sp) return base;
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}startapp=${encodeURIComponent(sp)}`;
+}
+
+const CLEAN_GROUP_CMDS = new Set([
+  "/schedina",
+  "/piano",
+  "/plan",
+  "/mieschedine",
+  "/tracker",
+  "/bilancio",
+  "/setbudget",
+]);
+
+function buildCleanGroupRedirect(cmd, env) {
+  const botUser = env?.BOT_USERNAME || DEFAULT_BOT_USERNAME;
+  const map = {
+    "/schedina": {
+      title: "🎟 Costruttore Schedine",
+      desc: "Per mantenere il gruppo pulito e proteggere le tue puntate, configura la schedina in privato o nella Mini App.",
+      startApp: "builder",
+      privateStart: "schedina",
+    },
+    "/piano": {
+      title: "🎯 Piano di Allocazione +EV",
+      desc: "Per mantenere il gruppo pulito e gestire il tuo budget in privato, genera il piano nella Mini App o col bot.",
+      startApp: "piano",
+      privateStart: "piano",
+    },
+    "/plan": {
+      title: "🎯 Piano di Allocazione +EV",
+      desc: "Per mantenere il gruppo pulito e gestire il tuo budget in privato, genera il piano nella Mini App o col bot.",
+      startApp: "piano",
+      privateStart: "piano",
+    },
+    "/mieschedine": {
+      title: "📋 Le mie Schedine",
+      desc: "Le tue schedine salvate e le tue puntate sono private: consultale in Mini App o in chat privata.",
+      startApp: "slips",
+      privateStart: "mieschedine",
+    },
+    "/tracker": {
+      title: "📋 Le mie Schedine",
+      desc: "Le tue schedine salvate e le tue puntate sono private: consultale in Mini App o in chat privata.",
+      startApp: "slips",
+      privateStart: "mieschedine",
+    },
+    "/bilancio": {
+      title: "📊 Bilancio Personale",
+      desc: "Il tuo bilancio, ROI e storico personale sono visibili solo a te in Mini App o in chat privata.",
+      startApp: "kpi",
+      privateStart: "bilancio",
+    },
+    "/setbudget": {
+      title: "💼 Puntata Predefinita",
+      desc: "Imposta il tuo budget personale in privato o direttamente dalla Mini App.",
+      startApp: "builder",
+      privateStart: "setbudget",
+    },
+  };
+  const cfg = map[cmd] || map["/schedina"];
+  return {
+    text:
+      `<b>${cfg.title}</b>\n` +
+      `<i>${cfg.desc}</i>\n` +
+      `📤 Quando hai salvato una schedina, puoi condividerla nel gruppo senza esporre gli importi.`,
+    replyMarkup: {
+      inline_keyboard: [
+        [{ text: "⚡ Apri in Mini App", url: getMiniAppStartLink(env, cfg.startApp) }],
+        [{ text: "💬 Configura in Chat Privata", url: `https://t.me/${botUser}?start=${cfg.privateStart}` }],
+      ],
+    },
+  };
+}
+
+async function resolveGroupShareChatId(env, userId) {
+  const ch = String(env?.TELEGRAM_CHANNEL_ID || "").trim();
+  if (ch.startsWith("-")) return ch;
+  const fallback = await resolveNotifyChatId(env, userId);
+  return fallback && String(fallback).startsWith("-") ? String(fallback) : null;
+}
+
+function formatSharedGroupSlipMessage(slip, legs, displayName = "") {
+  const prof = escapeHtml(String(slip?.profile_name || slip?.mode || "mix").toUpperCase());
+  const odds = Number(slip?.effective_odds || slip?.total_odds || 1);
+  const author = escapeHtml(String(displayName || "Membro Syndicate").trim() || "Membro Syndicate");
+  const lines = [
+    `🎟 <b>SCHEDINA CONDIVISA</b> · ${author}`,
+    `🏷 <b>${prof}</b> · ${legs.length} eventi · Quota Totale <b>${odds.toFixed(2)}</b>`,
+    "━━━━━━━━━━━━━━━━━━━━",
+  ];
+  legs.forEach((lg, idx) => {
+    const dtStr = formatDateIt(lg.match_date, lg.kickoff_time);
+    const dtTag = dtStr ? ` (${escapeHtml(dtStr)})` : "";
+    const sel = escapeHtml(shortSelection(lg.market, lg.selection));
+    lines.push(
+      `${idx + 1}. <b>${escapeHtml(lg.home_team)} - ${escapeHtml(lg.away_team)}</b>${dtTag} → <code>${sel}</code> @ <b>${Number(lg.odds).toFixed(2)}</b>`
+    );
+  });
+  return lines.join("\n") + DISCLAIMER;
+}
+
 function constantTimeEqual(a, b) {
   const sa = String(a ?? "");
   const sb = String(b ?? "");
@@ -803,6 +915,9 @@ function formatMySlipDetailView(slip, legs, backTab = "open", backPage = 0) {
     actRow.push({ text: "🗑 Elimina", callback_data: `ms:del:${slip.id}:${backTab}:${backPage}` });
   }
   rows.push(actRow);
+  if (st === "OPEN") {
+    rows.push([{ text: "📤 Condividi nel Gruppo", callback_data: `ms:share:${slip.id}` }]);
+  }
   rows.push([{ text: "🔙 Torna alla lista", callback_data: `ms:${backTab}:${backPage}` }]);
   return { text: lines.join("\n"), replyMarkup: { inline_keyboard: rows } };
 }
@@ -2501,6 +2616,29 @@ async function handleMiniAppApi(request, url, env) {
       return jsonResponse({ ok: true, savedSlips, count: savedSlips.length }, 201, origin);
     }
 
+    const shareMatch = path.match(/^\/api\/me\/slips\/(\d+)\/share$/);
+    if (request.method === "POST" && shareMatch) {
+      const slipId = parseInt(shareMatch[1], 10);
+      const detail = await getUserSlipDetail(env, userId, slipId);
+      if (!detail) {
+        return jsonResponse({ ok: false, error: "Schedina non trovata." }, 404, origin);
+      }
+      const groupChatId = await resolveGroupShareChatId(env, userId);
+      if (!groupChatId) {
+        return jsonResponse({ ok: false, error: "Gruppo Telegram non configurato per la condivisione." }, 400, origin);
+      }
+      const text = formatSharedGroupSlipMessage(detail.slip, detail.legs, auth.displayName);
+      await tgApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+        chat_id: groupChatId,
+        text,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "⚡ Apri Terminale RUNNER-01", url: getMiniAppStartLink(env, "builder") }]],
+        },
+      });
+      return jsonResponse({ ok: true, shared: true, slipId }, 200, origin);
+    }
+
     const delMatch = path.match(/^\/api\/me\/slips\/(\d+)$/);
     if (request.method === "DELETE" && delMatch) {
       const slipId = parseInt(delMatch[1], 10);
@@ -2711,6 +2849,31 @@ export default {
                 reply_markup: view.replyMarkup,
               });
             }
+          } else if (action === "share") {
+            const slipId = parseInt(p1 || "0", 10) || 0;
+            const detail = await getUserSlipDetail(env, cqUserId, slipId);
+            const groupChatId = await resolveGroupShareChatId(env, cqUserId);
+            if (!detail || !groupChatId) {
+              await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+                callback_query_id: cq.id,
+                text: "⚠️ Impossibile condividere nel gruppo.",
+                show_alert: true,
+              });
+            } else {
+              const text = formatSharedGroupSlipMessage(detail.slip, detail.legs, cqDisplayName);
+              await tgApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+                chat_id: groupChatId,
+                text,
+                parse_mode: "HTML",
+                reply_markup: {
+                  inline_keyboard: [[{ text: "⚡ Apri Terminale RUNNER-01", url: getMiniAppStartLink(env, "builder") }]],
+                },
+              });
+              await tgApi(env.TELEGRAM_BOT_TOKEN, "answerCallbackQuery", {
+                callback_query_id: cq.id,
+                text: `✅ Schedina #${slipId} condivisa nel gruppo!`,
+              });
+            }
           } else if (action === "del") {
             const slipId = parseInt(p1 || "0", 10) || 0;
             const backTab = p2 || "open";
@@ -2916,13 +3079,29 @@ export default {
     }
 
     const parts = rawText.split(/\s+/);
-    const cmd = parts[0].split("@")[0].toLowerCase();
-    const args = parts.slice(1);
+    let cmd = parts[0].split("@")[0].toLowerCase();
+    let args = parts.slice(1);
 
     let reply = "";
     let replyMarkup = undefined;
     const isPrivate = message.chat?.type === "private";
     const miniBtn = getMiniAppButton(isPrivate, env);
+
+    // Deep-link support in private chat: /start <cmd>
+    if (isPrivate && cmd === "/start" && args[0]) {
+      const startMap = {
+        schedina: "/schedina",
+        piano: "/piano",
+        mieschedine: "/mieschedine",
+        bilancio: "/bilancio",
+        setbudget: "/setbudget",
+      };
+      const mapped = startMap[String(args[0]).toLowerCase()];
+      if (mapped) {
+        cmd = mapped;
+        args = args.slice(1);
+      }
+    }
 
     try {
       // Security #3: Password unlock via Cloudflare KV (KRONOS_AUTH_KV)
@@ -2952,6 +3131,11 @@ export default {
         const userAuth = await isUserAuthorized(env, userId);
         if (!userAuth.authorized) {
           reply = ACCESS_DENIED_MSG;
+        } else if (!isPrivate && isCleanGroupMode(env) && CLEAN_GROUP_CMDS.has(cmd)) {
+          await ensureBotCommandsSynced(env);
+          const redir = buildCleanGroupRedirect(cmd, env);
+          reply = redir.text;
+          replyMarkup = redir.replyMarkup;
         } else if (cmd === "/app" || (cmd === "/start" && (args[0] || "").toLowerCase() === "app")) {
           reply =
             "⚡ <b>TERMINALE RUNNER-01 — KRONOS // BETTING SYNDICATE</b>\n" +
@@ -2963,27 +3147,38 @@ export default {
         await ensureBotCommandsSynced(env);
         const saved = await getUserDefaultStake(env, userId, 5);
         reply = formatHelp(saved);
-        replyMarkup = {
-          inline_keyboard: [
-            [
-              { text: "🎯 Piano +EV (3 schedine)", callback_data: `piano:cfg:${Math.max(10, Math.round(saved * 4))}:3` },
+        if (!isPrivate && isCleanGroupMode(env)) {
+          const botUser = env?.BOT_USERNAME || DEFAULT_BOT_USERNAME;
+          replyMarkup = {
+            inline_keyboard: [
+              [{ text: "⚡ Apri Terminale RUNNER-01", url: getMiniAppStartLink(env, "builder") }],
+              [{ text: "🎯 Piano +EV (Mini App)", url: getMiniAppStartLink(env, "piano") }],
+              [{ text: "💬 Apri Bot in Chat Privata", url: `https://t.me/${botUser}?start=schedina` }],
             ],
-            [
-              { text: "🛡 Safe (2)", callback_data: `slip:safe:${saved}:0` },
-              { text: "⚡ Smart (4)", callback_data: `slip:smart:${saved}:0` },
-              { text: "💣 Bomba (6)", callback_data: `slip:bomba:${saved}:0` },
+          };
+        } else {
+          replyMarkup = {
+            inline_keyboard: [
+              [
+                { text: "🎯 Piano +EV (3 schedine)", callback_data: `piano:cfg:${Math.max(10, Math.round(saved * 4))}:3` },
+              ],
+              [
+                { text: "🛡 Safe (2)", callback_data: `slip:safe:${saved}:0` },
+                { text: "⚡ Smart (4)", callback_data: `slip:smart:${saved}:0` },
+                { text: "💣 Bomba (6)", callback_data: `slip:bomba:${saved}:0` },
+              ],
+              [
+                { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${saved}:0` },
+                { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${saved}:0` },
+              ],
+              [
+                { text: "📋 Le mie schedine", callback_data: "ms:open:0" },
+                { text: "📊 Bilancio personale", callback_data: "ms:kpi" },
+              ],
+              [miniBtn],
             ],
-            [
-              { text: "🔥 SuperBomba (9)", callback_data: `slip:superbomba:${saved}:0` },
-              { text: "💎 Jackpot (12)", callback_data: `slip:jackpot:${saved}:0` },
-            ],
-            [
-              { text: "📋 Le mie schedine", callback_data: "ms:open:0" },
-              { text: "📊 Bilancio personale", callback_data: "ms:kpi" },
-            ],
-            [miniBtn],
-          ],
-        };
+          };
+        }
       } else if (cmd === "/mieschedine" || cmd === "/tracker") {
         const initTab = (args[0] || "").toLowerCase().startsWith("chius") ? "closed" : "open";
         const view = await loadMySlipsCarousel(env, userId, initTab, 0, miniBtn);

@@ -223,6 +223,63 @@ console.log(JSON.stringify({
         self.assertEqual(res["n4"], 4)
         self.assertEqual(res["total4"], res["unique4"])
 
+    def test_clean_group_mode_and_privacy_safe_share(self) -> None:
+        app_js = (APP_DIR / "app.js").read_text(encoding="utf-8")
+        styles_css = (APP_DIR / "styles.css").read_text(encoding="utf-8")
+        worker_src = WORKER_JS.read_text(encoding="utf-8")
+
+        self.assertIn('sp === "piano"', app_js)
+        self.assertIn("shareSlipToGroup", app_js)
+        self.assertIn("/share", app_js)
+        self.assertIn("btn-share", app_js)
+        self.assertIn(".btn-share", styles_css)
+        self.assertIn("CLEAN_GROUP_MODE", worker_src)
+        self.assertIn("ms:share:", worker_src)
+        self.assertIn("/share$", worker_src)
+
+        start = worker_src.index("const DEFAULT_MINI_APP_URL")
+        end = worker_src.index("function constantTimeEqual(")
+        helpers_src = worker_src[start:end]
+
+        node_script = (
+            "const DISCLAIMER = '';\n"
+            "function escapeHtml(v) { return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }\n"
+            "function formatDateIt(d, k) { return '20 Dic 18:00'; }\n"
+            "function shortSelection(m, s) { return `${m} ${s}`; }\n"
+            "async function resolveNotifyChatId() { return '-100123456'; }\n"
+            + helpers_src
+            + r"""
+const envDefault = { MINIAPP_DIRECT_URL: "https://t.me/deepanalysisbetting_bot/app", BOT_USERNAME: "deepanalysisbetting_bot" };
+const envOff = { ...envDefault, CLEAN_GROUP_MODE: "false" };
+const redir = buildCleanGroupRedirect("/piano", envDefault);
+const shareText = formatSharedGroupSlipMessage(
+  { profile_name: "piano_ancora", mode: "piano", effective_odds: 3.45, stake_eur: 25.0, potential_payout: 86.25 },
+  [{ home_team: "Inter", away_team: "Torino", match_date: "2026-12-20", kickoff_time: "", market: "1X2", selection: "HOME", odds: 1.55 }],
+  "@filippo"
+);
+console.log(JSON.stringify({
+  defaultOn: isCleanGroupMode(envDefault),
+  canDisable: isCleanGroupMode(envOff),
+  miniUrl: redir.replyMarkup.inline_keyboard[0][0].url,
+  privUrl: redir.replyMarkup.inline_keyboard[1][0].url,
+  shareText,
+}));
+"""
+        )
+        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        res = json.loads(proc.stdout.strip())
+        self.assertTrue(res["defaultOn"])
+        self.assertFalse(res["canDisable"])
+        self.assertEqual(res["miniUrl"], "https://t.me/deepanalysisbetting_bot/app?startapp=piano")
+        self.assertEqual(res["privUrl"], "https://t.me/deepanalysisbetting_bot?start=piano")
+        self.assertIn("SCHEDINA CONDIVISA", res["shareText"])
+        self.assertIn("@filippo", res["shareText"])
+        self.assertIn("3.45", res["shareText"])
+        self.assertNotIn("€", res["shareText"])
+        self.assertNotIn("25.0", res["shareText"])
+        self.assertNotIn("86.25", res["shareText"])
+
 
 if __name__ == "__main__":
     unittest.main()
