@@ -1600,13 +1600,13 @@ function formatPropsView(pool, category = "ALL", leagueFilter = "ALL") {
   const lfLabel = leagueFilter === "ALL" ? "Tutti i Campionati" : humanizeLeague(leagueFilter);
   const lines = [
     `🔬 <b>PLAYER &amp; TEAM PROPS — ${escapeHtml(catTitles[category] || category)}</b>`,
-    `<i>Filtro: ${escapeHtml(lfLabel)} · Solo gare future · Zero chiamate API extra</i>`,
+    `<i>Filtro: ${escapeHtml(lfLabel)} · Solo gare future</i>`,
     "",
   ];
 
   if (!items.length) {
     lines.push("⏳ Nessun segnale Player/Team Props disponibile con questo filtro al momento.");
-    lines.push("<i>Assicurati di aver eseguito l'ultimo Early Value Scan su GitHub Actions.</i>");
+    lines.push("<i>Riprova più tardi o cambia filtro campionato.</i>");
   } else {
     items.slice(0, 7).forEach((s, idx) => {
       const pt = String(s.prop_type || "");
@@ -2070,7 +2070,7 @@ function formatHelp(savedStake) {
     "• <b>Quota Min. ADM</b>: la quota minima accettabile sul tuo bookmaker (SNAI, Sisal, Bet365, ecc.) per mantenere valore.\n" +
     "• <b>EV%</b>: Expected Value (vantaggio matematico stimato rispetto al bookmaker).\n" +
     "• <b>xG</b>: Expected Goals (gol attesi stimati dal modello statistico).\n" +
-    "<i>Tutte le risposte del bot usano dati pre-calcolati: 0 consumo API per le richieste del gruppo.</i>"
+    "<i>Aggiornamenti automatici prima di ogni turno di campionato e coppa.</i>"
   );
 }
 
@@ -3478,7 +3478,7 @@ export default {
     } catch {
       reply =
         "⚠️ Dati settimanali non ancora pubblicati su GitHub Pages. " +
-        "Esegui il workflow <b>Early Value Scan</b> su GitHub Actions per generare il primo pool.";
+        "I dati del prossimo turno sono in aggiornamento, riprova tra qualche minuto.";
     }
 
     const payload = {

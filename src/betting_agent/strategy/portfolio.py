@@ -59,27 +59,27 @@ def extract_candidates(
         ("TOTALS", "OVER_2.5", match_row.get("odds_over25")),
         ("TOTALS", "UNDER_2.5", match_row.get("odds_under25")),
     ]
-    # Derive Double Chance fair-ish proxy odds if 1X2 odds exist
+    # Derive Double Chance proxy odds with realistic ADM payout (0.93) if 1X2 odds exist
     oh, od, oa = match_row.get("odds_home"), match_row.get("odds_draw"), match_row.get("odds_away")
     if oh and od and oh > 1.0 and od > 1.0:
-        dc_1x = round(1.0 / (1.0 / float(oh) + 1.0 / float(od)) * 0.98, 2)
+        dc_1x = round(1.0 / (1.0 / float(oh) + 1.0 / float(od)) * 0.93, 2)
         if dc_1x > 1.05:
             market_odds.append(("DOUBLE_CHANCE", "1X", dc_1x))
     if od and oa and od > 1.0 and oa > 1.0:
-        dc_x2 = round(1.0 / (1.0 / float(od) + 1.0 / float(oa)) * 0.98, 2)
+        dc_x2 = round(1.0 / (1.0 / float(od) + 1.0 / float(oa)) * 0.93, 2)
         if dc_x2 > 1.05:
             market_odds.append(("DOUBLE_CHANCE", "X2", dc_x2))
     if oh and oa and oh > 1.0 and oa > 1.0:
-        dc_12 = round(1.0 / (1.0 / float(oh) + 1.0 / float(oa)) * 0.98, 2)
+        dc_12 = round(1.0 / (1.0 / float(oh) + 1.0 / float(oa)) * 0.93, 2)
         if dc_12 > 1.05:
             market_odds.append(("DOUBLE_CHANCE", "12", dc_12))
-    # Derive Draw No Bet proxy odds when 1X2 odds exist
+    # Derive Draw No Bet proxy odds with realistic ADM payout (0.93) when 1X2 odds exist
     if oh and od and float(oh) > 1.0 and float(od) > 1.05:
-        dnb_h = round(float(oh) * (1.0 - 1.0 / float(od)) * 0.98, 2)
+        dnb_h = round(float(oh) * (1.0 - 1.0 / float(od)) * 0.93, 2)
         if dnb_h > 1.15:
             market_odds.append(("DNB", "HOME", dnb_h))
     if oa and od and float(oa) > 1.0 and float(od) > 1.05:
-        dnb_a = round(float(oa) * (1.0 - 1.0 / float(od)) * 0.98, 2)
+        dnb_a = round(float(oa) * (1.0 - 1.0 / float(od)) * 0.93, 2)
         if dnb_a > 1.15:
             market_odds.append(("DNB", "AWAY", dnb_a))
 
@@ -135,7 +135,8 @@ def extract_candidates(
         ]
         for d_mkt, d_sel, p_mkt in derived_specs:
             p_c = max(0.05, min(0.95, float(p_mkt)))
-            vig = 0.945 if (p_c >= 0.72 or p_c < 0.40) else 0.955
+            # Realistic Italian ADM payout for secondary/derived markets (9%-10% margin)
+            vig = 0.90 if (p_c >= 0.72 or p_c < 0.40) else 0.91
             proxy_odds = round((1.0 / p_c) * vig, 2)
             if 1.10 <= proxy_odds <= 5.50:
                 market_odds.append((d_mkt, d_sel, proxy_odds))

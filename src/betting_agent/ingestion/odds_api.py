@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import statistics
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
@@ -170,6 +171,12 @@ def parse_odds_api_payload(payload: list[dict[str, Any]], league_code: str) -> l
             away_team=away,
         )
 
+        home_prices: list[float] = []
+        draw_prices: list[float] = []
+        away_prices: list[float] = []
+        over25_prices: list[float] = []
+        under25_prices: list[float] = []
+
         for bm in ev.get("bookmakers", []):
             bm_key = bm.get("key", "")
             bm_map: dict[str, float] = {}
@@ -184,27 +191,40 @@ def parse_odds_api_payload(payload: list[dict[str, Any]], league_code: str) -> l
                     if mkey == "h2h":
                         if normalize_team_name(name) == home:
                             bm_map["home"] = price
-                            q.best_home = max(q.best_home or 0.0, price)
+                            home_prices.append(price)
                             if bm_key == "pinnacle":
                                 q.sharp_home = price
                         elif normalize_team_name(name) == away:
                             bm_map["away"] = price
-                            q.best_away = max(q.best_away or 0.0, price)
+                            away_prices.append(price)
                             if bm_key == "pinnacle":
                                 q.sharp_away = price
                         elif name.lower() == "draw":
                             bm_map["draw"] = price
-                            q.best_draw = max(q.best_draw or 0.0, price)
+                            draw_prices.append(price)
                             if bm_key == "pinnacle":
                                 q.sharp_draw = price
                     elif mkey == "totals" and point == 2.5:
                         if name.lower() == "over":
                             bm_map["over25"] = price
-                            q.best_over25 = max(q.best_over25 or 0.0, price)
+                            over25_prices.append(price)
                         elif name.lower() == "under":
                             bm_map["under25"] = price
-                            q.best_under25 = max(q.best_under25 or 0.0, price)
+                            under25_prices.append(price)
             if bm_map:
                 q.bookmaker_quotes[bm_key] = bm_map
+
+        # Use median EU quote instead of max outlier to better match playable ADM odds;
+        # Pinnacle sharp_* lines remain exact for model calibration / shrinkage.
+        if home_prices:
+            q.best_home = round(float(statistics.median(home_prices)), 2)
+        if draw_prices:
+            q.best_draw = round(float(statistics.median(draw_prices)), 2)
+        if away_prices:
+            q.best_away = round(float(statistics.median(away_prices)), 2)
+        if over25_prices:
+            q.best_over25 = round(float(statistics.median(over25_prices)), 2)
+        if under25_prices:
+            q.best_under25 = round(float(statistics.median(under25_prices)), 2)
         quotes.append(q)
     return quotes
