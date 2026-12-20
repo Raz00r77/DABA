@@ -280,6 +280,70 @@ console.log(JSON.stringify({
         self.assertNotIn("25.0", res["shareText"])
         self.assertNotIn("86.25", res["shareText"])
 
+    def test_cumulative_date_window_filter_app_and_worker(self) -> None:
+        app_js = (APP_DIR / "app.js").read_text(encoding="utf-8")
+        worker_src = WORKER_JS.read_text(encoding="utf-8")
+
+        app_start = app_js.index("function getRomeDateStr(")
+        app_end = app_js.index("function matchesLeagueGroup(")
+        app_slice = app_js[app_start:app_end]
+
+        wk_start = worker_src.index("function isFutureMatch(")
+        wk_end = worker_src.index("function normalizeDaysLimit(")
+        wk_fn = worker_src[wk_start:wk_end]
+
+        node_script = (
+            app_slice
+            + "\nconst appIsFuture = (() => {\n"
+            + app_slice[app_slice.index("function isFutureMatch("):]
+            + "\nreturn isFutureMatch;\n})();\n"
+            + "function getRomeFutureDateStr(d) { return getRomeDateStr(d); }\n"
+            + "const wkIsFuture = (() => {\n"
+            + wk_fn
+            + "\nreturn isFutureMatch;\n})();\n"
+            + r"""
+const today = getRomeDateStr(0);
+const plus3h = new Date(Date.now() + 3 * 3600 * 1000).toISOString();
+const plus3hDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(plus3h));
+const fixtures = [
+  { id: "past", match_date: getRomeDateStr(-1), kickoff_time: "" },
+  { id: "today_noko", match_date: today, kickoff_time: "" },
+  { id: "today_ko", match_date: plus3hDate, kickoff_time: plus3h },
+  { id: "d2", match_date: getRomeDateStr(2), kickoff_time: "" },
+  { id: "d4", match_date: getRomeDateStr(4), kickoff_time: "" },
+  { id: "d6", match_date: getRomeDateStr(6), kickoff_time: "" },
+  { id: "d9", match_date: getRomeDateStr(9), kickoff_time: "" },
+];
+const runFilter = (fn) => ({
+  d0: fixtures.filter(f => fn(f, 0)).map(f => f.id),
+  d3: fixtures.filter(f => fn(f, 3)).map(f => f.id),
+  d5: fixtures.filter(f => fn(f, 5)).map(f => f.id),
+  d7: fixtures.filter(f => fn(f, 7)).map(f => f.id),
+});
+console.log(JSON.stringify({
+  app: runFilter((f, d) => appIsFuture(f, d)),
+  wk: runFilter((f, d) => wkIsFuture(f, today, d)),
+}));
+"""
+        )
+        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        res = json.loads(proc.stdout.strip())
+        for side in ("app", "wk"):
+            r = res[side]
+            self.assertIn("today_noko", r["d0"])
+            self.assertIn("today_ko", r["d0"])
+            self.assertNotIn("past", r["d7"])
+            self.assertNotIn("d9", r["d7"])
+            # Strict cumulative inclusion: d0 <= d3 <= d5 <= d7
+            self.assertTrue(set(r["d0"]).issubset(set(r["d3"])))
+            self.assertTrue(set(r["d3"]).issubset(set(r["d5"])))
+            self.assertTrue(set(r["d5"]).issubset(set(r["d7"])))
+            self.assertLessEqual(len(r["d0"]), len(r["d3"]))
+            self.assertLessEqual(len(r["d3"]), len(r["d5"]))
+            self.assertLessEqual(len(r["d5"]), len(r["d7"]))
+        self.assertNotIn(".filter(isFutureMatch)", app_js)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -123,15 +123,21 @@ function isFutureMatch(item, daysLimit = 7) {
   const maxDays = [0, 3, 5, 7].includes(Number(daysLimit)) ? Number(daysLimit) : 7;
   const maxDateRome = getRomeDateStr(maxDays);
   const d = String(item?.match_date || "").slice(0, 10);
-  if (d && d > maxDateRome) return false;
   const ko = item?.kickoff_time;
   if (ko && String(ko).includes("T")) {
     const koMs = Date.parse(normalizeUtcIso(ko));
     if (!isNaN(koMs)) {
+      const koRomeDate = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Rome",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(koMs));
+      if (koRomeDate > maxDateRome) return false;
       return koMs >= Date.now() + 3600 * 1000;
     }
   }
-  return d ? (maxDays === 0 ? d === todayRome : d > todayRome) : false;
+  return Boolean(d && d >= todayRome && d <= maxDateRome);
 }
 
 function matchesLeagueGroup(item, groupCode) {
@@ -872,9 +878,9 @@ function renderRadar() {
   }
 
   const props = state.pool?.props || {};
-  const scorers = (props.scorers || []).filter(isFutureMatch);
-  const shots = (props.shots || []).filter(isFutureMatch);
-  const cards = (props.cards || []).filter(isFutureMatch);
+  const scorers = (props.scorers || []).filter((p) => isFutureMatch(p, 7));
+  const shots = (props.shots || []).filter((p) => isFutureMatch(p, 7));
+  const cards = (props.cards || []).filter((p) => isFutureMatch(p, 7));
 
   if (scorers.length || shots.length || cards.length) {
     const propItems = [

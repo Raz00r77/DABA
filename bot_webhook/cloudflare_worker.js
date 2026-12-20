@@ -1010,22 +1010,31 @@ function formatDateIt(isoDate, kickoffTime = "") {
 }
 
 function isFutureMatch(item, todayRome, daysLimit = 7) {
+  const today = todayRome || getRomeDateStr();
   const d = String(item?.match_date || "").slice(0, 10);
   const maxDays = [0, 3, 5, 7].includes(Number(daysLimit)) ? Number(daysLimit) : 7;
   const maxDateRome = getRomeFutureDateStr(maxDays);
-  if (d && d > maxDateRome) {
-    return false;
-  }
   const ko = item?.kickoff_time;
   if (ko && String(ko).includes("T")) {
-    const koMs = Date.parse(String(ko));
+    const rawKo = String(ko).trim();
+    const koIso = /[zZ]|[+-]\d\d:?\d\d$/.test(rawKo) ? rawKo : `${rawKo}Z`;
+    const koMs = Date.parse(koIso);
     if (!isNaN(koMs)) {
+      const koRomeDate = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Rome",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(koMs));
+      if (koRomeDate > maxDateRome) {
+        return false;
+      }
       const minKickoffMs = Date.now() + 60 * 60 * 1000;
       return koMs >= minKickoffMs;
     }
   }
   if (!d) return true;
-  return maxDays === 0 ? d === todayRome : d > todayRome;
+  return d >= today && d <= maxDateRome;
 }
 
 function normalizeDaysLimit(raw, fallback = 7) {
