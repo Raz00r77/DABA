@@ -1,38 +1,38 @@
 {
-  "updated_at": "2026-12-20 02:05 UTC",
-  "total_picks": 45,
-  "settled_picks": 20,
-  "pending_picks": 25,
-  "wins": 4,
-  "losses": 16,
-  "win_rate_pct": 20.0,
-  "total_staked_units": 36.01,
-  "total_pnl_units": -18.01,
-  "yield_pct": -50.0,
-  "avg_clv_pct": 11.06,
+  "updated_at": "2026-12-20 14:07 UTC",
+  "total_picks": 47,
+  "settled_picks": 25,
+  "pending_picks": 22,
+  "wins": 6,
+  "losses": 19,
+  "win_rate_pct": 24.0,
+  "total_staked_units": 47.09,
+  "total_pnl_units": -18.65,
+  "yield_pct": -39.6,
+  "avg_clv_pct": 10.43,
   "by_pick_type": {
     "SINGLE": {
-      "settled": 20,
-      "wins": 4,
-      "staked_units": 36.01,
-      "pnl_units": -18.01,
-      "yield_pct": -50.01
+      "settled": 25,
+      "wins": 6,
+      "staked_units": 47.09,
+      "pnl_units": -18.65,
+      "yield_pct": -39.61
     }
   },
   "by_league": {
     "I1": {
-      "settled": 8,
-      "wins": 1,
-      "staked_units": 16.75,
-      "pnl_units": -14.84,
-      "yield_pct": -88.6
+      "settled": 10,
+      "wins": 2,
+      "staked_units": 21.04,
+      "pnl_units": -13.82,
+      "yield_pct": -65.68
     },
     "I2": {
-      "settled": 3,
+      "settled": 5,
       "wins": 2,
-      "staked_units": 4.34,
-      "pnl_units": 10.52,
-      "yield_pct": 242.4
+      "staked_units": 8.13,
+      "pnl_units": 6.73,
+      "yield_pct": 82.78
     },
     "UEL": {
       "settled": 2,
@@ -49,11 +49,11 @@
       "yield_pct": -100.0
     },
     "E0": {
-      "settled": 3,
-      "wins": 1,
-      "staked_units": 3.72,
-      "pnl_units": -2.49,
-      "yield_pct": -66.94
+      "settled": 4,
+      "wins": 2,
+      "staked_units": 6.72,
+      "pnl_units": -0.36,
+      "yield_pct": -5.36
     },
     "P1": {
       "settled": 1,
@@ -84,9 +84,48 @@
     85.96,
     83.59,
     80.59,
-    81.99
+    81.99,
+    81.2,
+    83.33,
+    85.64,
+    82.64,
+    81.35
   ],
   "recent_picks": [
+    {
+      "id": 47,
+      "created_at": "2026-12-20T14:05:47.241957+00:00",
+      "pick_type": "SCHEDINA",
+      "total_odds": 6.04,
+      "min_acceptable_odds": 3.21,
+      "model_prob": 0.3119,
+      "expected_value": 0.8839,
+      "stake_units": 0.5,
+      "risk_flag": "OK",
+      "rationale": "Il modello evidenzia un EV eccellente su entrambe le gare di Serie A e sulla Jupiler Pro League. Le condizioni meteo sono ottimali per il gioco offensivo e non risultano defezioni pesanti dell'ultimo minuto. Schedina solida e ben bilanciata.",
+      "status": "PENDING",
+      "pnl_units": 0.0,
+      "clv_pct": null,
+      "telegram_message_id": 348,
+      "model_version": "v2.0"
+    },
+    {
+      "id": 46,
+      "created_at": "2026-12-20T14:05:42.909813+00:00",
+      "pick_type": "SINGLE",
+      "total_odds": 4.43,
+      "min_acceptable_odds": 3.65,
+      "model_prob": 0.2797,
+      "expected_value": 0.239,
+      "stake_units": 0.56,
+      "risk_flag": "REDUCE_STAKE",
+      "rationale": "Nonostante l'EV stimata sia alta, la combo 2 + Over 1.5 a quota 4.43 presenta una forte varianza intrinseca. La mancanza di informazioni dettagliate su meteo e formazioni suggerisce prudenza: meglio dimezzare lo stake per gestire il rischio di mercato.",
+      "status": "PENDING",
+      "pnl_units": 0.0,
+      "clv_pct": null,
+      "telegram_message_id": 347,
+      "model_version": "v2.0"
+    },
     {
       "id": 45,
       "created_at": "2026-12-19T11:34:54.575068+00:00",
@@ -132,8 +171,8 @@
       "stake_units": 1.29,
       "risk_flag": "REDUCE_STAKE",
       "rationale": "Il modello mostra un EV eccezionale (24.35%) su una quota di 2.86. Tuttavia, la linea Over 3.5 è rischiosa e Como si affida alla stella Nico Paz. Condizioni meteo perfette, ma vista la variabilità dei derby regionali si consiglia prudenza dimezzando lo stake.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -1.29,
       "clv_pct": null,
       "telegram_message_id": 280,
       "model_version": "v2.0"
@@ -183,8 +222,8 @@
       "stake_units": 3.0,
       "risk_flag": "OK",
       "rationale": "Il modello evidenzia un EV elevatissimo del 24.32% e una probabilità del 68.3% per il BTTS. Non essendoci notizie negative su infortuni, squalifiche o meteo, la scommessa mantiene intatto il suo valore matematico favorevole. Stake pieno consigliato.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -3.0,
       "clv_pct": null,
       "telegram_message_id": 162,
       "model_version": "v2.0"
@@ -285,8 +324,8 @@
       "stake_units": 3.0,
       "risk_flag": "OK",
       "rationale": "Il modello evidenzia un EV elevato (24.98%) sul BTTS. Le news confermano un'Inter offensiva ma insolitamente fragile dietro (non subiva così tanto dal 2004), mentre il Lecce ha bisogno di punti in un momento difficile. Meteo favorevole e assenza di criticità di formazione supportano la giocata.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "WON",
+      "pnl_units": 2.31,
       "clv_pct": null,
       "telegram_message_id": 102,
       "model_version": "v2.0"
@@ -302,9 +341,9 @@
       "stake_units": 3.0,
       "risk_flag": "OK",
       "rationale": "La giocata presenta un EV eccezionale e metriche xG ampiamente a supporto dell'Over 2.5. L'assenza di notizie negative su infortuni o meteo conferma la bontà del valore calcolato dal modello matematico. Stake pieno consigliato.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
-      "clv_pct": null,
+      "status": "WON",
+      "pnl_units": 2.13,
+      "clv_pct": -0.9,
       "telegram_message_id": null,
       "model_version": "v2.0"
     },
@@ -370,8 +409,8 @@
       "stake_units": 0.79,
       "risk_flag": "REDUCE_STAKE",
       "rationale": "Il modello indica un EV eccezionale (24.91%) su una combo rischiosa (1 + Over 1.5) in Serie B. L'assenza di dati aggiornati su infortuni e meteo impone prudenza: il valore matematico c'è, ma la variabilità della categoria consiglia di dimezzare lo stake.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -0.79,
       "clv_pct": null,
       "telegram_message_id": 466,
       "model_version": "v2.0"
@@ -561,40 +600,6 @@
       "pnl_units": -3.0,
       "clv_pct": -0.6,
       "telegram_message_id": null,
-      "model_version": "v2.0"
-    },
-    {
-      "id": 17,
-      "created_at": "2026-12-09T23:41:54.027876+00:00",
-      "pick_type": "SINGLE",
-      "total_odds": 4.0,
-      "min_acceptable_odds": 3.3,
-      "model_prob": 0.3095,
-      "expected_value": 0.238,
-      "stake_units": 0.8,
-      "risk_flag": "REDUCE_STAKE",
-      "rationale": "Il modello segnala un EV eccezionale (23.8%) sulla vittoria esterna della Carrarese a quota 4.00. Tuttavia, gli xG attesi pendono leggermente per la Cremonese e non ci sono notizie di crolli interni. Consigliato ridurre lo stake a causa della forte incertezza del match.",
-      "status": "LOST",
-      "pnl_units": -0.8,
-      "clv_pct": -61.15,
-      "telegram_message_id": 134,
-      "model_version": "v2.0"
-    },
-    {
-      "id": 16,
-      "created_at": "2026-12-09T23:41:49.910019+00:00",
-      "pick_type": "SINGLE",
-      "total_odds": 4.4,
-      "min_acceptable_odds": 3.62,
-      "model_prob": 0.282,
-      "expected_value": 0.2406,
-      "stake_units": 0.7,
-      "risk_flag": "REDUCE_STAKE",
-      "rationale": "Il modello mostra un EV eccellente (24.06%) su Celta Vigo-Atletico Madrid, ma il match esula dal perimetro Serie A/B e l'Atletico arriva da impegni in Europa. Pur validando il vantaggio matematico, si consiglia prudenza con stake ridotto per la complessità della trasferta dei Colchoneros.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
-      "clv_pct": null,
-      "telegram_message_id": 133,
       "model_version": "v2.0"
     }
   ]
