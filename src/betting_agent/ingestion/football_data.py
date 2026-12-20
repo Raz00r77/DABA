@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import io
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime
 
@@ -104,11 +106,28 @@ def parse_football_data_csv(csv_text: str, league_code: str, season: str) -> lis
     return records
 
 
-def fetch_football_data_season(league_code: str, season: str, timeout: float = 20.0) -> list[MatchRecord]:
-    """Download and parse a season CSV from Football-Data.co.uk."""
+def fetch_football_data_season(
+    league_code: str,
+    season: str,
+    timeout: float = 20.0,
+    retries: int = 2,
+) -> list[MatchRecord]:
+    """Download and parse a season CSV from Football-Data.co.uk with transient SSL/network retry."""
     url = BASE_URL.format(season=season, league_code=league_code)
     req = urllib.request.Request(url, headers={"User-Agent": "DeepAnalysisBettingAgent/0.1"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw_bytes = resp.read()
+    raw_bytes: bytes | None = None
+    last_exc: Exception | None = None
+    attempts = max(1, int(retries))
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw_bytes = resp.read()
+            break
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt + 1 < attempts:
+                time.sleep(1.5)
+    if raw_bytes is None:
+        raise last_exc if last_exc is not None else RuntimeError(f"Failed to fetch {url}")
     text = raw_bytes.decode("utf-8", errors="replace")
     return parse_football_data_csv(text, league_code=league_code, season=season)

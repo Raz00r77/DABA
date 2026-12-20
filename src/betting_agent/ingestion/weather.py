@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -61,7 +63,7 @@ class StadiumWeather:
     summary: str
 
 
-def fetch_stadium_weather(home_team: str, timeout: float = 10.0) -> StadiumWeather | None:
+def fetch_stadium_weather(home_team: str, timeout: float = 12.0, retries: int = 2) -> StadiumWeather | None:
     coords = ITALIAN_STADIUM_COORDS.get(home_team)
     if not coords:
         return None
@@ -76,8 +78,23 @@ def fetch_stadium_weather(home_team: str, timeout: float = 10.0) -> StadiumWeath
     )
     url = f"https://api.open-meteo.com/v1/forecast?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": "DeepAnalysisBettingAgent/0.1"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    data: dict | None = None
+    last_exc: Exception | None = None
+    for attempt in range(max(1, int(retries))):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            break
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt + 1 < max(1, int(retries)):
+                time.sleep(1.0)
+        except Exception as exc:
+            last_exc = exc
+            break
+    if data is None:
+        print(f"[WARN] Weather fetch failed for {home_team}: {last_exc}")
+        return None
     cur = data.get("current", {})
     temp = float(cur.get("temperature_2m", 15.0))
     precip = float(cur.get("precipitation", 0.0))

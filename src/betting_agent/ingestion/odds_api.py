@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import statistics
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
@@ -38,6 +40,27 @@ class OddsProvider(ABC):
         raise NotImplementedError
 
 
+def _urlopen_json_with_retry(
+    req: urllib.request.Request,
+    timeout: float = 20.0,
+    retries: int = 2,
+) -> tuple[Any, int]:
+    """Perform urlopen JSON request with short retry on transient SSL/network timeouts."""
+    last_exc: Exception | None = None
+    attempts = max(1, int(retries))
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                last_cost = int(resp.headers.get("x-requests-last", "2"))
+                payload = json.loads(resp.read().decode("utf-8"))
+                return payload, last_cost
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt + 1 < attempts:
+                time.sleep(1.5)
+    raise last_exc if last_exc is not None else RuntimeError("Odds API request failed")
+
+
 class TheOddsApiClient(OddsProvider):
     """The Odds API v4 client with monthly credit budget protection (500/month free tier)."""
 
@@ -70,6 +93,7 @@ class TheOddsApiClient(OddsProvider):
         if not self.api_key:
             return []
         if not self._has_budget(estimated_cost=2):
+            print(f"[WARN] Odds API credit budget limit reached; skipping {sport_key}")
             return []
 
         params = urllib.parse.urlencode(
@@ -82,9 +106,7 @@ class TheOddsApiClient(OddsProvider):
         )
         url = f"{self.BASE_URL.format(sport_key=sport_key)}?{params}"
         req = urllib.request.Request(url, headers={"User-Agent": "DeepAnalysisBettingAgent/0.1"})
-        with urllib.request.urlopen(req, timeout=20.0) as resp:
-            last_cost = int(resp.headers.get("x-requests-last", "2"))
-            payload = json.loads(resp.read().decode("utf-8"))
+        payload, last_cost = _urlopen_json_with_retry(req, timeout=20.0, retries=2)
 
         if self.store:
             self.store.log_api_call("the_odds_api", credits_used=last_cost, endpoint=sport_key)
@@ -98,7 +120,10 @@ class TheOddsApiClient(OddsProvider):
         days_from: int = 3,
     ) -> list[MatchRecord]:
         """Fetch recent completed match scores (covers Cups UCL/UEL & all active leagues)."""
-        if not self.api_key or not self._has_budget(estimated_cost=2):
+        if not self.api_key:
+            return []
+        if not self._has_budget(estimated_cost=2):
+            print(f"[WARN] Odds API credit budget limit reached; skipping {sport_key}/scores")
             return []
 
         url = (
@@ -106,9 +131,7 @@ class TheOddsApiClient(OddsProvider):
             f"?apiKey={self.api_key}&daysFrom={int(days_from)}"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "DeepAnalysisBettingAgent/0.1"})
-        with urllib.request.urlopen(req, timeout=20.0) as resp:
-            last_cost = int(resp.headers.get("x-requests-last", "2"))
-            payload = json.loads(resp.read().decode("utf-8"))
+        payload, last_cost = _urlopen_json_with_retry(req, timeout=20.0, retries=2)
 
         if self.store:
             self.store.log_api_call("the_odds_api", credits_used=last_cost, endpoint=f"{sport_key}/scores")

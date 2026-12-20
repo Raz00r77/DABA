@@ -858,6 +858,10 @@ function getLegVisualState(lg, nowMs = Date.now()) {
       }
     }
   }
+  const md = String(lg.match_date || "").slice(0, 10);
+  if (md && md < getRomeDateStr()) {
+    return { icon: "🕒", bar: "🟨", live: false, awaiting: true };
+  }
   return { icon: "⏳", bar: "⬜", live: false, awaiting: false };
 }
 

@@ -2,7 +2,7 @@ name: Post-Match Settlement & Dashboard Deploy
 
 on:
   schedule:
-    - cron: "19 17,20,23 * * *" # Alle 18:19, 21:19 e 00:19 ora italiana (off-:00 per ridurre ritardi GitHub)
+    - cron: "19 14,17,20,23 * * *" # Alle 15:19, 18:19, 21:19 e 00:19 ora italiana (off-:00 per ridurre ritardi GitHub)
   workflow_dispatch:
 
 concurrency:

@@ -584,8 +584,19 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     no_bet_published = 0
     for pick in portfolio[: cfg.agent.max_candidates_per_run]:
         primary_leg = pick.legs[0]
-        weather = fetch_stadium_weather(primary_leg.home_team)
-        news = fetch_team_news_snippets([primary_leg.home_team, primary_leg.away_team])
+        weather_summary = weather_by_match.get(primary_leg.match_id)
+        if weather_summary is None:
+            try:
+                weather = fetch_stadium_weather(primary_leg.home_team)
+                weather_summary = weather.summary if weather else None
+            except Exception as exc:
+                print(f"[WARN] Weather fetch failed for {primary_leg.home_team}: {exc}")
+                weather_summary = None
+        try:
+            news = fetch_team_news_snippets([primary_leg.home_team, primary_leg.away_team])
+        except Exception as exc:
+            print(f"[WARN] News fetch failed for {primary_leg.home_team} vs {primary_leg.away_team}: {exc}")
+            news = []
         injuries_summary: list[str] = []
         match_meta = scheduled_by_id.get(primary_leg.match_id, {})
         ext_fid = match_meta.get("external_fixture_id")
@@ -610,7 +621,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
         report = analyze_pick_with_agent(
             pick=pick,
-            weather_summary=weather.summary if weather else None,
+            weather_summary=weather_summary,
             news_snippets=news,
             injuries_summary=injuries_summary,
             gemini_api_key=env.gemini_api_key,
@@ -666,7 +677,7 @@ def cmd_settle(store: BettingStore, publish: bool = False) -> None:
     env = get_env_settings()
     pending_leagues = store.get_pending_pick_leagues() | store.get_pending_user_slip_leagues()
     if env.the_odds_api_key and pending_leagues:
-        odds_client = TheOddsApiClient(api_key=env.the_odds_api_key, store=store)
+        odds_client = TheOddsApiClient(api_key=env.the_odds_api_key, store=store, reserve_credits=10)
         league_map = {lg.code: lg for lg in get_leagues_config(only_enabled=False)}
         for lg_code in sorted(pending_leagues):
             lg = league_map.get(lg_code)
@@ -674,6 +685,7 @@ def cmd_settle(store: BettingStore, publish: bool = False) -> None:
                 continue
             try:
                 completed = odds_client.fetch_league_scores(lg.odds_api_key, lg_code, days_from=3)
+                updated_cnt = 0
                 for rec in completed:
                     updated = store.update_match_result(
                         rec.league_code,
@@ -685,6 +697,9 @@ def cmd_settle(store: BettingStore, publish: bool = False) -> None:
                     )
                     if updated == 0:
                         store.upsert_match(rec)
+                    else:
+                        updated_cnt += updated
+                print(f"[SETTLE SCORES] {lg_code}: completed={len(completed)} updated={updated_cnt}")
             except Exception as exc:
                 print(f"[WARN] Scores fetch failed for {lg_code}: {exc}")
 

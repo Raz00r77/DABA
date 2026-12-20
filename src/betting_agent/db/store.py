@@ -733,17 +733,59 @@ class BettingStore:
         home_goals: int,
         away_goals: int,
     ) -> int:
-        """Update FINISHED score on any matching match row regardless of season ('live' or '2627')."""
+        """Update FINISHED score on any matching match row regardless of season ('live' or '2627').
+
+        Falls back to normalized team names within ±2 calendar days for UTC/local date shifts.
+        """
+        from betting_agent.ingestion.team_names import normalize_team_name
+
+        m_date = str(match_date)[:10]
+        h_norm = normalize_team_name(str(home_team))
+        a_norm = normalize_team_name(str(away_team))
         cur = self._exec(
             """
             UPDATE matches
             SET status = 'FINISHED', home_goals = ?, away_goals = ?
             WHERE league_code = ? AND match_date = ? AND home_team = ? AND away_team = ?
             """,
-            (int(home_goals), int(away_goals), league_code, match_date[:10], home_team, away_team),
+            (int(home_goals), int(away_goals), league_code, m_date, h_norm, a_norm),
         )
+        updated = cur.rowcount if hasattr(cur, "rowcount") and cur.rowcount and cur.rowcount > 0 else 0
+        if updated == 0:
+            try:
+                target_dt = datetime.strptime(m_date, "%Y-%m-%d").date()
+            except ValueError:
+                target_dt = None
+            if target_dt is not None:
+                cands = self._exec(
+                    """
+                    SELECT id, match_date, home_team, away_team
+                    FROM matches
+                    WHERE league_code = ? AND status = 'SCHEDULED'
+                    """,
+                    (league_code,),
+                ).fetchall()
+                h_low, a_low = h_norm.strip().lower(), a_norm.strip().lower()
+                matched_ids: list[int] = []
+                for row in cands:
+                    rh = normalize_team_name(str(row["home_team"] or "")).strip().lower()
+                    ra = normalize_team_name(str(row["away_team"] or "")).strip().lower()
+                    if rh != h_low or ra != a_low:
+                        continue
+                    try:
+                        rdt = datetime.strptime(str(row["match_date"])[:10], "%Y-%m-%d").date()
+                    except ValueError:
+                        continue
+                    if abs((rdt - target_dt).days) <= 2:
+                        matched_ids.append(int(row["id"]))
+                for mid in matched_ids:
+                    self._exec(
+                        "UPDATE matches SET status = 'FINISHED', home_goals = ?, away_goals = ? WHERE id = ?",
+                        (int(home_goals), int(away_goals), mid),
+                    )
+                    updated += 1
         self.conn.commit()
-        return cur.rowcount if hasattr(cur, "rowcount") else 0
+        return updated
 
     def get_pending_pick_leagues(self) -> set[str]:
         """Return league codes that currently have at least one PENDING pick."""
@@ -1699,12 +1741,22 @@ class BettingStore:
         """
         open_slips = [
             dict(r)
-            for r in self._exec("SELECT * FROM user_slips WHERE status = 'OPEN' ORDER BY id ASC").fetchall()
+            for r in self._exec(
+                """
+                SELECT DISTINCT s.*
+                FROM user_slips s
+                LEFT JOIN user_slip_legs l ON l.slip_id = s.id
+                WHERE s.status = 'OPEN' OR l.status = 'PENDING'
+                ORDER BY s.id ASC
+                """
+            ).fetchall()
         ]
         now_iso = datetime.now(timezone.utc).isoformat()
         updated_any = False
 
         if open_slips:
+            from betting_agent.ingestion.team_names import normalize_team_name
+
             finished_rows = [
                 dict(r)
                 for r in self._exec(
@@ -1716,10 +1768,14 @@ class BettingStore:
                 ).fetchall()
             ]
             by_id = {int(m["id"]): m for m in finished_rows}
-            by_key = {
-                (str(m["home_team"]).strip().lower(), str(m["away_team"]).strip().lower(), str(m["match_date"])[:10]): m
-                for m in finished_rows
-            }
+            by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+            by_teams: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for m in finished_rows:
+                nh = normalize_team_name(str(m["home_team"] or "")).strip().lower()
+                na = normalize_team_name(str(m["away_team"] or "")).strip().lower()
+                md = str(m["match_date"] or "")[:10]
+                by_key[(nh, na, md)] = m
+                by_teams.setdefault((nh, na), []).append(m)
 
             for slip in open_slips:
                 slip_id = int(slip["id"])
@@ -1740,12 +1796,27 @@ class BettingStore:
                     if leg.get("match_id") is not None:
                         m = by_id.get(int(leg["match_id"]))
                     if m is None:
-                        k = (
-                            str(leg.get("home_team") or "").strip().lower(),
-                            str(leg.get("away_team") or "").strip().lower(),
-                            str(leg.get("match_date") or "")[:10],
-                        )
-                        m = by_key.get(k)
+                        nh = normalize_team_name(str(leg.get("home_team") or "")).strip().lower()
+                        na = normalize_team_name(str(leg.get("away_team") or "")).strip().lower()
+                        ld = str(leg.get("match_date") or "")[:10]
+                        m = by_key.get((nh, na, ld))
+                        if m is None and (nh, na) in by_teams and ld:
+                            try:
+                                target_dt = datetime.strptime(ld, "%Y-%m-%d").date()
+                                best_diff = 4
+                                best_m = None
+                                for cand in by_teams[(nh, na)]:
+                                    try:
+                                        cdt = datetime.strptime(str(cand["match_date"])[:10], "%Y-%m-%d").date()
+                                    except ValueError:
+                                        continue
+                                    diff = abs((cdt - target_dt).days)
+                                    if diff <= 3 and diff < best_diff:
+                                        best_diff = diff
+                                        best_m = cand
+                                m = best_m
+                            except ValueError:
+                                pass
                     if m is None:
                         continue
                     hg, ag = int(m["home_goals"]), int(m["away_goals"])
@@ -1759,6 +1830,9 @@ class BettingStore:
                     leg["result_score"] = score
                     updated_any = True
 
+                # Only settle parent slip status/PnL if it is still OPEN (closed slips still get remaining legs filled)
+                if str(slip["status"]).upper() != "OPEN":
+                    continue
                 statuses = [str(lg["status"]).upper() for lg in legs]
                 stake = float(slip["stake_eur"])
                 if "LOST" in statuses:
@@ -1830,13 +1904,14 @@ class BettingStore:
         self.conn.commit()
 
     def get_pending_user_slip_leagues(self) -> set[str]:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%d")
         rows = self._exec(
             """
             SELECT DISTINCT l.league_code
             FROM user_slip_legs l
-            JOIN user_slips s ON s.id = l.slip_id
-            WHERE s.status = 'OPEN' AND l.status = 'PENDING' AND l.league_code <> ''
-            """
+            WHERE l.status = 'PENDING' AND l.league_code <> '' AND l.match_date >= ?
+            """,
+            (cutoff,),
         ).fetchall()
         return {str(r["league_code"]) for r in rows if r["league_code"]}
 
