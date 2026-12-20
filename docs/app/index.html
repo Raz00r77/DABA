@@ -65,31 +65,40 @@
       <!-- TAB 1: COSTRUTTORE SCHEDINA -->
       <section class="tab-view active" id="view-builder">
         <div class="mode-switch" role="tablist">
-          <button class="seg-btn active" data-bmode="mix" type="button">🔀 Mix</button>
-          <button class="seg-btn" data-bmode="profilo" type="button">🎛 Profili</button>
-          <button class="seg-btn" data-bmode="piano" type="button">🎯 Piano +EV</button>
+          <button class="seg-btn active" data-bmode="builder" type="button">🛠 Costruttore</button>
+          <button class="seg-btn" data-bmode="piano" type="button">🎯 Piano</button>
         </div>
 
-        <div id="mixPresetsBar" class="chip-row">
-          <button class="chip-btn" data-preset="safe" type="button">🛡 Safe (2)</button>
-          <button class="chip-btn active" data-preset="smart" type="button">⚡ Smart (4)</button>
-          <button class="chip-btn" data-preset="bomba" type="button">💣 Bomba (6)</button>
-          <button class="chip-btn" data-preset="superbomba" type="button">🔥 Super (9)</button>
-          <button class="chip-btn" data-preset="jackpot" type="button">💎 Jackpot (12)</button>
+        <div id="builderSlidersCard" class="slider-controls card">
+          <div class="slider-block">
+            <div class="slider-head">
+              <span class="slider-lbl">🎯 Numero Eventi</span>
+              <span class="pill accent" id="legsCountValue">4</span>
+            </div>
+            <input type="range" id="legsCountSlider" class="neon-slider" min="1" max="12" step="1" value="4" />
+            <div class="slider-ticks">
+              <span>1</span>
+              <span id="legsSliderMid">6</span>
+              <span id="legsSliderMax">12</span>
+            </div>
+          </div>
+          <div class="slider-block">
+            <div class="slider-head">
+              <span class="slider-lbl">🏷 Quota Massima</span>
+              <span class="pill green" id="maxOddsValue">Tutte</span>
+            </div>
+            <input type="range" id="maxOddsSlider" class="neon-slider" min="1.20" max="5.00" step="0.20" value="5.00" />
+            <div class="slider-ticks">
+              <span>≤ 1.20</span>
+              <span id="oddsSliderMid">≤ 3.00</span>
+              <span id="oddsSliderMax">Tutte</span>
+            </div>
+          </div>
         </div>
-
-        <div id="strictProfilesBar" class="chip-row hidden">
-          <button class="chip-btn active" data-profile="conservativo" type="button">🛡 Conservativo</button>
-          <button class="chip-btn" data-profile="equilibrato" type="button">⚖️ Equilibrato</button>
-          <button class="chip-btn" data-profile="aggressivo" type="button">🔥 Aggressivo</button>
-          <button class="chip-btn" data-profile="bomba" type="button">💣 Bomba</button>
-        </div>
-
-        <div id="profileCutsBanner" class="cuts-banner hidden"></div>
 
         <div id="planSection" class="plan-section hidden">
           <div class="plan-controls card">
-            <div class="card-title">🎯 Piano di Allocazione +EV (Zero Sovrapposizioni)</div>
+            <div class="card-title">🎯 Piano (Zero Sovrapposizioni)</div>
             <div class="plan-input-row">
               <label for="planBudgetInput" class="plan-lbl">Budget totale (€):</label>
               <div class="stake-custom">

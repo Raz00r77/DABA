@@ -344,6 +344,74 @@ console.log(JSON.stringify({
             self.assertLessEqual(len(r["d5"]), len(r["d7"]))
         self.assertNotIn(".filter(isFutureMatch)", app_js)
 
+    def test_dual_selector_builder_sliders_and_odds_cap(self) -> None:
+        index_html = (APP_DIR / "index.html").read_text(encoding="utf-8")
+        app_js = (APP_DIR / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('data-bmode="builder"', index_html)
+        self.assertIn("Costruttore", index_html)
+        self.assertIn('data-bmode="piano"', index_html)
+        self.assertIn("🎯 Piano", index_html)
+        self.assertIn('id="legsCountSlider"', index_html)
+        self.assertIn('id="maxOddsSlider"', index_html)
+        self.assertIn('step="0.20"', index_html)
+        self.assertNotIn("mixPresetsBar", index_html)
+        self.assertNotIn("strictProfilesBar", index_html)
+        self.assertNotIn("mixPresetsBar", app_js)
+        self.assertNotIn("strictProfilesBar", app_js)
+
+        start = app_js.index("function getLegKey(")
+        end = app_js.index("function toggleLegSelection(")
+        pool_fns = app_js[start:end]
+
+        node_script = (
+            "const state = { pool: null, daysFilter: 7, leagueFilter: 'ALL', search: '', targetLegs: 2, maxOddsCap: null, selectedAltByMatch: {}, selectedLegs: [] };\n"
+            "function isFutureMatch() { return true; }\n"
+            "function matchesLeagueGroup() { return true; }\n"
+            "function humanizeLeague(c) { return c; }\n"
+            + pool_fns
+            + r"""
+state.pool = {
+  ranked_candidates: [
+    { match_id: 1, match: "Inter - Torino", league: "I1", match_date: "2026-12-22", market: "1X2", selection: "HOME", odds: 1.85, model_prob: 0.60, ev: 0.11 },
+    { match_id: 2, match: "Milan - Roma", league: "I1", match_date: "2026-12-22", market: "1X2", selection: "HOME", odds: 2.10, model_prob: 0.52, ev: 0.09 },
+    { match_id: 3, match: "Napoli - Parma", league: "I1", match_date: "2026-12-22", market: "TOTALS", selection: "OVER_1.5", odds: 1.25, model_prob: 0.84, ev: 0.05 },
+  ],
+  match_alternatives: {
+    "1": [
+      { match_id: 1, match: "Inter - Torino", league: "I1", match_date: "2026-12-22", market: "1X2", selection: "HOME", odds: 1.85, model_prob: 0.60, ev: 0.11 },
+      { match_id: 1, match: "Inter - Torino", league: "I1", match_date: "2026-12-22", market: "DOUBLE_CHANCE", selection: "1X", odds: 1.32, model_prob: 0.80, ev: 0.056 },
+    ],
+  },
+  profile_singles: {},
+  singles: [],
+};
+const allCtx = getBuilderPoolContext();
+state.maxOddsCap = 1.40;
+const capCtx = getBuilderPoolContext();
+state.targetLegs = 1;
+applyBuilderDefaultSelection();
+const selAfterCap = state.selectedLegs.map(l => ({ id: l.match_id, odds: l.odds }));
+console.log(JSON.stringify({
+  maxPoolOdds: allCtx.maxPoolOdds,
+  allCount: allCtx.items.length,
+  capItems: capCtx.items.map(i => ({ id: i.match_id, mkt: i.market, sel: i.selection, odds: i.odds })),
+  selAfterCap,
+}));
+"""
+        )
+        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        res = json.loads(proc.stdout.strip())
+        self.assertEqual(res["maxPoolOdds"], 2.2)
+        self.assertEqual(res["allCount"], 3)
+        cap_ids = {i["id"]: i for i in res["capItems"]}
+        self.assertIn(1, cap_ids)
+        self.assertEqual(cap_ids[1]["odds"], 1.32)
+        self.assertIn(3, cap_ids)
+        self.assertNotIn(2, cap_ids)
+        self.assertEqual(len(res["selAfterCap"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

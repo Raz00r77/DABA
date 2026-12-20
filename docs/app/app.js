@@ -34,9 +34,9 @@ const state = {
   startParam: tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param ? String(tg.initDataUnsafe.start_param) : "",
   authorized: false,
   activeTab: "builder",
-  builderMode: "mix", // "mix" | "profilo" | "piano"
-  mixPreset: "smart",
-  strictProfile: "conservativo",
+  builderMode: "builder", // "builder" | "piano"
+  targetLegs: 4,
+  maxOddsCap: null, // null = all odds (rightmost tick), or numeric step 1.20, 1.40, 1.60, ...
   leagueFilter: "ALL",
   daysFilter: 7,
   search: "",
@@ -169,47 +169,87 @@ function getLegKey(leg) {
   return `m:${String(leg.match || "").toLowerCase()}|${String(leg.match_date || "").slice(0, 10)}`;
 }
 
-function getBuilderPool() {
+function getUnifiedMatchMarkets() {
   const pool = state.pool;
-  if (!pool) return [];
-  let source = [];
-  if (state.builderMode === "profilo") {
-    source = (pool.profile_singles && pool.profile_singles[state.strictProfile]) || [];
-  } else {
-    const rawList = (pool.ranked_candidates && pool.ranked_candidates.length)
-      ? pool.ranked_candidates
-      : (pool.singles || []);
-    const seen = new Set();
-    for (const c of rawList) {
-      const key = getLegKey(c);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      source.push(c);
+  const groupedMap = new Map();
+  let rawMaxOdds = 1.2;
+  if (!pool) return { groupedMap, maxPoolOdds: 5.0 };
+
+  const sources = [];
+  if (Array.isArray(pool.ranked_candidates)) sources.push(...pool.ranked_candidates);
+  if (Array.isArray(pool.singles)) sources.push(...pool.singles);
+  if (pool.profile_singles && typeof pool.profile_singles === "object") {
+    for (const arr of Object.values(pool.profile_singles)) {
+      if (Array.isArray(arr)) sources.push(...arr);
     }
   }
+  if (pool.match_alternatives && typeof pool.match_alternatives === "object") {
+    for (const arr of Object.values(pool.match_alternatives)) {
+      if (Array.isArray(arr)) sources.push(...arr);
+    }
+  }
+
   const q = state.search.trim().toLowerCase();
-  return source.filter((c) => {
-    if (!isFutureMatch(c, state.daysFilter)) return false;
-    if (!matchesLeagueGroup(c, state.leagueFilter)) return false;
+  const seenKeyMkt = new Set();
+
+  for (const c of sources) {
+    if (!c) continue;
+    if (!isFutureMatch(c, state.daysFilter)) continue;
+    if (!matchesLeagueGroup(c, state.leagueFilter)) continue;
     if (q) {
       const hay = `${c.match || ""} ${humanizeLeague(c.league)} ${c.league || ""}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      if (!hay.includes(q)) continue;
     }
-    return true;
-  });
+    const odds = Number(c.odds);
+    if (!isFinite(odds) || odds <= 1.01) continue;
+    const mk = getLegKey(c);
+    const dedup = `${mk}|${String(c.market || "").toUpperCase()}|${String(c.selection || "").toUpperCase()}`;
+    if (seenKeyMkt.has(dedup)) continue;
+    seenKeyMkt.add(dedup);
+    if (odds > rawMaxOdds) rawMaxOdds = odds;
+    if (!groupedMap.has(mk)) groupedMap.set(mk, []);
+    groupedMap.get(mk).push(c);
+  }
+
+  const scoreFn = (item) => (Number(item.ev) || 0) + 0.12 * (Number(item.model_prob) || 0);
+  for (const arr of groupedMap.values()) {
+    arr.sort((a, b) => scoreFn(b) - scoreFn(a));
+  }
+
+  const maxPoolOdds = Number(Math.max(1.2, Math.ceil((rawMaxOdds - 1e-6) / 0.2) * 0.2).toFixed(2));
+  return { groupedMap, maxPoolOdds };
+}
+
+function getBuilderPoolContext() {
+  const { groupedMap, maxPoolOdds } = getUnifiedMatchMarkets();
+  const effectiveCap = state.maxOddsCap == null ? maxPoolOdds : Math.max(1.2, Math.min(Number(state.maxOddsCap), maxPoolOdds));
+  const items = [];
+  const filteredAltsByMatch = {};
+
+  for (const [mk, arr] of groupedMap.entries()) {
+    const allowed = arr.filter((c) => Number(c.odds) <= effectiveCap + 1e-6);
+    if (!allowed.length) continue;
+    items.push(allowed[0]);
+    filteredAltsByMatch[mk] = allowed.slice(0, 4);
+  }
+
+  const scoreFn = (item) => (Number(item.ev) || 0) + 0.12 * (Number(item.model_prob) || 0);
+  items.sort((a, b) => scoreFn(b) - scoreFn(a));
+  return { items, filteredAltsByMatch, maxPoolOdds, effectiveCap };
+}
+
+function getBuilderPool() {
+  return getBuilderPoolContext().items;
 }
 
 function applyBuilderDefaultSelection() {
-  const avail = getBuilderPool();
-  if (state.builderMode === "mix") {
-    const counts = { safe: 2, smart: 4, bomba: 6, superbomba: 9, jackpot: 12 };
-    const n = counts[state.mixPreset] || 4;
-    state.selectedLegs = avail.slice(0, n);
-  } else {
-    const cuts = state.pool?.profiles_config?.[state.strictProfile];
-    const maxN = Number(cuts?.max_legs || 4);
-    state.selectedLegs = avail.slice(0, Math.min(maxN, avail.length));
-  }
+  const { items, effectiveCap } = getBuilderPoolContext();
+  const n = Math.max(0, Math.min(Number(state.targetLegs) || 4, Math.min(20, items.length)));
+  state.selectedLegs = items.slice(0, n).map((base) => {
+    const key = getLegKey(base);
+    const prev = state.selectedAltByMatch[key];
+    return prev && Number(prev.odds) <= effectiveCap + 1e-6 ? prev : base;
+  });
 }
 
 function toggleLegSelection(leg) {
@@ -224,12 +264,12 @@ function toggleLegSelection(leg) {
     }
     state.selectedLegs.push(leg);
   }
+  if (state.selectedLegs.length > 0) {
+    state.targetLegs = state.selectedLegs.length;
+  }
   haptic("light");
   renderBuilder();
   renderTicketDock();
-  try {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  } catch {}
 }
 
 function renderTicketDock() {
@@ -482,10 +522,9 @@ async function saveCurrentPlan() {
 }
 
 function renderBuilder() {
-  const isMix = state.builderMode === "mix";
   const isPiano = state.builderMode === "piano";
-  document.getElementById("mixPresetsBar").classList.toggle("hidden", !isMix);
-  document.getElementById("strictProfilesBar").classList.toggle("hidden", state.builderMode !== "profilo");
+  const slidersCard = document.getElementById("builderSlidersCard");
+  if (slidersCard) slidersCard.classList.toggle("hidden", isPiano);
   const planSec = document.getElementById("planSection");
   if (planSec) planSec.classList.toggle("hidden", !isPiano);
   const fBar = document.getElementById("builderFilterBar");
@@ -496,27 +535,50 @@ function renderBuilder() {
   if (sMeta) sMeta.classList.toggle("hidden", isPiano);
 
   if (isPiano) {
-    document.getElementById("profileCutsBanner").classList.add("hidden");
     renderPlan();
     renderTicketDock();
     return;
   }
 
-  const banner = document.getElementById("profileCutsBanner");
-  if (!isMix && state.pool?.profiles_config?.[state.strictProfile]) {
-    const c = state.pool.profiles_config[state.strictProfile];
-    banner.classList.remove("hidden");
-    banner.innerHTML =
-      `<b>${escapeHtml(c.label)}</b><br/>` +
-      `Quota: <b>${Number(c.min_odds).toFixed(2)}–${Number(c.max_odds).toFixed(2)}</b> · ` +
-      `EV ≥ <b>+${(Number(c.min_ev) * 100).toFixed(1)}%</b> · ` +
-      `Leg: <b>${c.min_legs}–${c.max_legs}</b>` +
-      (c.require_calibrated_league ? " · Solo leghe calibrate" : "");
-  } else {
-    banner.classList.add("hidden");
-  }
+  const { items: list, filteredAltsByMatch, maxPoolOdds, effectiveCap } = getBuilderPoolContext();
 
-  const list = getBuilderPool();
+  // Sync Slider 1: Numero Eventi
+  const legsSlider = document.getElementById("legsCountSlider");
+  const legsVal = document.getElementById("legsCountValue");
+  const legsMid = document.getElementById("legsSliderMid");
+  const legsMaxLbl = document.getElementById("legsSliderMax");
+  const maxLegs = Math.max(1, Math.min(20, list.length));
+  if (legsSlider) {
+    legsSlider.min = "1";
+    legsSlider.max = String(maxLegs);
+    legsSlider.disabled = list.length === 0;
+    const shownCount = Math.min(state.selectedLegs.length > 0 ? state.selectedLegs.length : state.targetLegs, maxLegs);
+    legsSlider.value = String(Math.max(1, shownCount));
+  }
+  if (legsVal) legsVal.textContent = `${state.selectedLegs.length} / ${list.length}`;
+  if (legsMid) legsMid.textContent = String(Math.max(1, Math.round(maxLegs / 2)));
+  if (legsMaxLbl) legsMaxLbl.textContent = String(maxLegs);
+
+  // Sync Slider 2: Quota Massima (step 0.20)
+  const oddsSlider = document.getElementById("maxOddsSlider");
+  const oddsVal = document.getElementById("maxOddsValue");
+  const oddsMid = document.getElementById("oddsSliderMid");
+  const oddsMaxLbl = document.getElementById("oddsSliderMax");
+  const sliderMax = Math.max(1.2, maxPoolOdds);
+  const isAllOdds = state.maxOddsCap == null || effectiveCap >= sliderMax - 1e-6;
+  if (oddsSlider) {
+    oddsSlider.min = "1.20";
+    oddsSlider.max = sliderMax.toFixed(2);
+    oddsSlider.step = "0.20";
+    oddsSlider.value = effectiveCap.toFixed(2);
+  }
+  if (oddsVal) oddsVal.textContent = isAllOdds ? `Tutte (≤ ${sliderMax.toFixed(2)})` : `≤ ${effectiveCap.toFixed(2)}`;
+  if (oddsMid) {
+    const midStep = Math.round(((1.2 + sliderMax) / 2) / 0.2) * 0.2;
+    oddsMid.textContent = `≤ ${midStep.toFixed(2)}`;
+  }
+  if (oddsMaxLbl) oddsMaxLbl.textContent = `Tutte (≤ ${sliderMax.toFixed(2)})`;
+
   document.getElementById("builderCountLabel").textContent = `${list.length} eventi disponibili`;
   document.getElementById("poolUpdatedLabel").textContent = state.pool?.updated_at
     ? `Agg: ${state.pool.updated_at}`
@@ -524,28 +586,31 @@ function renderBuilder() {
 
   const container = document.getElementById("builderList");
   if (!list.length) {
-    container.innerHTML = `<div class="empty-state">Nessun evento futuro qualificato per i filtri selezionati.<br/>Prova un'altra lega o modalità.</div>`;
+    container.innerHTML = `<div class="empty-state">Nessun evento futuro qualificato entro quota ≤ ${effectiveCap.toFixed(2)}.<br/>Prova ad alzare la quota massima o cambiare filtro.</div>`;
     renderTicketDock();
     return;
   }
 
   const selectedMap = new Map(state.selectedLegs.map((lg) => [getLegKey(lg), lg]));
-  const altsByMatch = (state.pool && state.pool.match_alternatives) || {};
   const fairByMatch = (state.pool && state.pool.fair_markets) || {};
 
   container.innerHTML = list
     .map((baseItem) => {
       const key = getLegKey(baseItem);
       const midStr = baseItem.match_id != null ? String(baseItem.match_id) : "";
-      const activeItem = selectedMap.get(key) || state.selectedAltByMatch[key] || baseItem;
+      const prevAlt = state.selectedAltByMatch[key];
+      const activeItem =
+        selectedMap.get(key) ||
+        (prevAlt && Number(prevAlt.odds) <= effectiveCap + 1e-6 ? prevAlt : null) ||
+        baseItem;
       const isSel = selectedMap.has(key);
       const evPct = (Number(activeItem.ev || 0) * 100).toFixed(1);
       const probPct = (Number(activeItem.model_prob || 0) * 100).toFixed(0);
       const dt = formatDateIt(activeItem.match_date, activeItem.kickoff_time);
       const selLbl = shortSelection(activeItem.market, activeItem.selection);
 
-      const alts = isMix && midStr && Array.isArray(altsByMatch[midStr]) && altsByMatch[midStr].length > 1
-        ? altsByMatch[midStr]
+      const alts = Array.isArray(filteredAltsByMatch[key]) && filteredAltsByMatch[key].length > 1
+        ? filteredAltsByMatch[key]
         : [];
       const altHtml = alts.length
         ? `<div class="alt-markets-row">${alts
@@ -591,9 +656,7 @@ function renderBuilder() {
       ev.stopPropagation();
       const key = btn.dataset.altKey;
       const idx = parseInt(btn.dataset.altIdx || "0", 10);
-      const base = list.find((item) => getLegKey(item) === key);
-      const midStr = base && base.match_id != null ? String(base.match_id) : "";
-      const alts = midStr && altsByMatch[midStr] ? altsByMatch[midStr] : [];
+      const alts = Array.isArray(filteredAltsByMatch[key]) ? filteredAltsByMatch[key] : [];
       const chosen = alts[idx];
       if (!chosen) return;
       state.selectedAltByMatch[key] = chosen;
@@ -610,7 +673,8 @@ function renderBuilder() {
     el.addEventListener("click", () => {
       const key = el.dataset.key;
       const base = list.find((item) => getLegKey(item) === key);
-      const found = state.selectedAltByMatch[key] || base;
+      const prevAlt = state.selectedAltByMatch[key];
+      const found = (prevAlt && Number(prevAlt.odds) <= effectiveCap + 1e-6 ? prevAlt : null) || base;
       if (found) toggleLegSelection(found);
     });
   });
@@ -967,13 +1031,13 @@ async function saveCurrentSlip() {
   btn.disabled = true;
   btn.textContent = "⏳ Salvo...";
   try {
-    const profileName = state.builderMode === "profilo"
-      ? state.strictProfile
+    const profileName = state.maxOddsCap != null
+      ? `q${Number(state.maxOddsCap).toFixed(2)}_${state.selectedLegs.length}leg`
       : `mix_${state.selectedLegs.length}leg`;
     const res = await apiFetch("/api/me/slips", {
       method: "POST",
       body: JSON.stringify({
-        mode: state.builderMode,
+        mode: "builder",
         profileName,
         stakeEur: state.stakeEur,
         legs: state.selectedLegs,
@@ -1055,28 +1119,40 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       state.builderMode = btn.dataset.bmode;
       document.querySelectorAll("[data-bmode]").forEach((b) => b.classList.toggle("active", b === btn));
-      applyBuilderDefaultSelection();
+      if (state.builderMode !== "piano") applyBuilderDefaultSelection();
       renderBuilder();
     });
   });
 
-  document.querySelectorAll("[data-preset]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.mixPreset = btn.dataset.preset;
-      document.querySelectorAll("[data-preset]").forEach((b) => b.classList.toggle("active", b === btn));
-      applyBuilderDefaultSelection();
-      renderBuilder();
+  const legsSlider = document.getElementById("legsCountSlider");
+  if (legsSlider) {
+    legsSlider.addEventListener("input", (e) => {
+      const n = parseInt(e.target.value, 10);
+      if (!isNaN(n) && n >= 1) {
+        state.targetLegs = n;
+        applyBuilderDefaultSelection();
+        renderBuilder();
+      }
     });
-  });
+  }
 
-  document.querySelectorAll("[data-profile]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.strictProfile = btn.dataset.profile;
-      document.querySelectorAll("[data-profile]").forEach((b) => b.classList.toggle("active", b === btn));
-      applyBuilderDefaultSelection();
-      renderBuilder();
+  const oddsSlider = document.getElementById("maxOddsSlider");
+  if (oddsSlider) {
+    oddsSlider.addEventListener("input", (e) => {
+      const val = Math.round(parseFloat(e.target.value) * 100) / 100;
+      const sliderMax = parseFloat(e.target.max || "5.00");
+      if (!isNaN(val) && val >= 1.2) {
+        state.maxOddsCap = val >= sliderMax - 1e-6 ? null : val;
+        for (const [k, alt] of Object.entries(state.selectedAltByMatch)) {
+          if (state.maxOddsCap != null && Number(alt?.odds) > state.maxOddsCap + 1e-6) {
+            delete state.selectedAltByMatch[k];
+          }
+        }
+        applyBuilderDefaultSelection();
+        renderBuilder();
+      }
     });
-  });
+  }
 
   document.querySelectorAll("[data-lg]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1203,12 +1279,14 @@ function applyStartParam() {
   }
   if (sp.startsWith("profilo_")) {
     const prof = sp.replace("profilo_", "");
-    if (["conservativo", "equilibrato", "aggressivo", "bomba"].includes(prof)) {
-      state.builderMode = "profilo";
-      state.strictProfile = prof;
-      document.querySelectorAll("[data-bmode]").forEach((b) => b.classList.toggle("active", b.dataset.bmode === "profilo"));
-      document.querySelectorAll("[data-profile]").forEach((b) => b.classList.toggle("active", b.dataset.profile === prof));
+    const legacyCaps = { conservativo: 1.6, equilibrato: 2.2, aggressivo: 3.6, bomba: 5.0 };
+    if (legacyCaps[prof] != null) {
+      state.builderMode = "builder";
+      state.maxOddsCap = legacyCaps[prof];
+      document.querySelectorAll("[data-bmode]").forEach((b) => b.classList.toggle("active", b.dataset.bmode === "builder"));
+      applyBuilderDefaultSelection();
       switchTab("builder");
+      renderBuilder();
     }
   }
 }

@@ -3164,7 +3164,7 @@ export default {
           replyMarkup = {
             inline_keyboard: [
               [{ text: "⚡ Apri Terminale RUNNER-01", url: getMiniAppStartLink(env, "builder") }],
-              [{ text: "🎯 Piano +EV (Mini App)", url: getMiniAppStartLink(env, "piano") }],
+              [{ text: "🎯 Piano (Mini App)", url: getMiniAppStartLink(env, "piano") }],
               [{ text: "💬 Apri Bot in Chat Privata", url: `https://t.me/${botUser}?start=schedina` }],
             ],
           };
@@ -3172,7 +3172,7 @@ export default {
           replyMarkup = {
             inline_keyboard: [
               [
-                { text: "🎯 Piano +EV (3 schedine)", callback_data: `piano:cfg:${Math.max(10, Math.round(saved * 4))}:3` },
+                { text: "🎯 Piano (3 schedine)", callback_data: `piano:cfg:${Math.max(10, Math.round(saved * 4))}:3` },
               ],
               [
                 { text: "🛡 Safe (2)", callback_data: `slip:safe:${saved}:0` },
