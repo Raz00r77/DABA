@@ -93,6 +93,40 @@ class TestWeeklyPoolBuilder(unittest.TestCase):
             loaded = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(loaded["matches_count"], 12)
 
+    def test_matches_enriched_with_best_model_pick_and_active_leagues(self) -> None:
+        cands = [
+            BetCandidate(
+                match_id=101,
+                league_code="I1",
+                match_date="2026-12-27",
+                home_team="Inter",
+                away_team="Como",
+                market="1X2",
+                selection="HOME",
+                odds=1.55,
+                model_prob=0.70,
+                ev=0.085,
+                min_odds=1.45,
+                expected_home_goals=2.1,
+                expected_away_goals=0.7,
+            )
+        ]
+        summary = [
+            {"match_id": 101, "league": "I1", "match_date": "2026-12-27", "match": "Inter - Como", "xg": "2.10-0.70", "prob_1": 70.0, "prob_x": 19.0, "prob_2": 11.0, "prob_over25": 58.0},
+            {"match_id": 202, "league": "SP1", "match_date": "2026-12-27", "match": "Real Madrid - Getafe", "xg": "2.40-0.50", "prob_1": 78.0, "prob_x": 15.0, "prob_2": 7.0, "prob_over25": 61.0},
+        ]
+        payload = build_weekly_pool_payload(cands, matches_summary=summary)
+        self.assertEqual(payload["active_leagues"], ["I1", "SP1"])
+        by_id = {m["match_id"]: m for m in payload["matches"]}
+        self.assertTrue(by_id[101]["is_top_pick"])
+        self.assertTrue(by_id[101]["best_model_pick"]["has_real_odds"])
+        self.assertEqual(by_id[101]["best_model_pick"]["odds"], 1.55)
+        self.assertFalse(by_id[202]["is_top_pick"])
+        self.assertFalse(by_id[202]["best_model_pick"]["has_real_odds"])
+        self.assertIsNone(by_id[202]["best_model_pick"]["odds"])
+        self.assertIsNone(by_id[202]["best_model_pick"]["ev"])
+        self.assertGreater(by_id[202]["best_model_pick"]["fair_odds"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

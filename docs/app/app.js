@@ -18,6 +18,23 @@ const LEAGUE_LABELS = {
   UEL: "Europa League",
 };
 
+const LEAGUE_ORDER = ["I1", "E0", "SP1", "D1", "I2", "F1", "UCL", "UEL", "E1", "N1", "P1", "B1"];
+
+const LEAGUE_FLAGS = {
+  I1: "🇮🇹",
+  I2: "🇮🇹",
+  E0: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+  E1: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+  D1: "🇩🇪",
+  SP1: "🇪🇸",
+  F1: "🇫🇷",
+  N1: "🇳🇱",
+  P1: "🇵🇹",
+  B1: "🇧🇪",
+  UCL: "🏆",
+  UEL: "🏆",
+};
+
 const LEAGUE_FILTER_GROUPS = {
   ALL: null,
   IT: ["I1", "I2"],
@@ -45,6 +62,10 @@ const state = {
   planNumSlips: 3,
   savingPlan: false,
   selectedAltByMatch: {}, // matchKey -> alternative leg chosen by user
+  selectedLeagueAltByMatch: {}, // matchKey -> alternative real-odds leg chosen in Campionati tab
+  selectedLeagueTab: "I1",
+  leagueDaysFilter: "7",
+  leagueSearch: "",
   selectedLegs: [], // array of candidate objects (max 1 per match)
   slipsTab: "open", // "open" | "closed"
   pool: null,
@@ -140,6 +161,35 @@ function isFutureMatch(item, daysLimit = 7) {
   return Boolean(d && d >= todayRome && d <= maxDateRome);
 }
 
+function matchesDateWindow(item, windowKey = 7) {
+  if (String(windowKey) === "weekend") {
+    const todayRome = getRomeDateStr(0);
+    const maxDateRome = getRomeDateStr(7);
+    const d = String(item?.match_date || "").slice(0, 10);
+    let targetDate = d;
+    const ko = item?.kickoff_time;
+    if (ko && String(ko).includes("T")) {
+      const koMs = Date.parse(normalizeUtcIso(ko));
+      if (!isNaN(koMs)) {
+        if (koMs < Date.now() + 3600 * 1000) return false;
+        targetDate = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Europe/Rome",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(koMs));
+      }
+    }
+    if (!targetDate || targetDate < todayRome || targetDate > maxDateRome) return false;
+    const parts = targetDate.split("-").map(Number);
+    if (parts.length !== 3) return false;
+    const dow = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0)).getUTCDay();
+    // Weekend window: Fri (5), Sat (6), Sun (0), Mon (1)
+    return dow === 5 || dow === 6 || dow === 0 || dow === 1;
+  }
+  return isFutureMatch(item, Number(windowKey));
+}
+
 function matchesLeagueGroup(item, groupCode) {
   const allowed = LEAGUE_FILTER_GROUPS[groupCode];
   if (!allowed) return true;
@@ -194,7 +244,7 @@ function getUnifiedMatchMarkets() {
 
   for (const c of sources) {
     if (!c) continue;
-    if (!isFutureMatch(c, state.daysFilter)) continue;
+    if (!matchesDateWindow(c, state.daysFilter)) continue;
     if (!matchesLeagueGroup(c, state.leagueFilter)) continue;
     if (q) {
       const hay = `${c.match || ""} ${humanizeLeague(c.league)} ${c.league || ""}`.toLowerCase();
@@ -269,13 +319,16 @@ function toggleLegSelection(leg) {
   }
   haptic("light");
   renderBuilder();
+  renderLeagues();
   renderTicketDock();
 }
 
 function renderTicketDock() {
   const dock = document.getElementById("ticketDock");
   if (!dock) return;
-  const show = state.activeTab === "builder" && state.builderMode !== "piano" && state.selectedLegs.length > 0;
+  const show =
+    ((state.activeTab === "builder" && state.builderMode !== "piano") || state.activeTab === "leagues") &&
+    state.selectedLegs.length > 0;
   dock.classList.toggle("hidden", !show);
   if (!show) return;
 
@@ -691,6 +744,344 @@ function segClass(visual) {
   return "seg-wait";
 }
 
+function resolveMatchExplorerEntry(matchRow, pool = state.pool) {
+  const p = pool || {};
+  const mid = matchRow?.match_id != null ? Number(matchRow.match_id) : null;
+  const matchKey = getLegKey(matchRow);
+
+  // Collect real-odds options across ranked_candidates, singles, match_alternatives, profile_singles, and matchRow.real_options
+  const optMap = new Map();
+  let isTopPick = Boolean(matchRow?.is_top_pick);
+
+  const pushOpt = (cand, fromTop = false) => {
+    if (!cand) return;
+    const odds = Number(cand.odds);
+    if (!isFinite(odds) || odds <= 1.01) return;
+    const cMid = cand.match_id != null ? Number(cand.match_id) : null;
+    const same = (mid != null && cMid != null && mid === cMid) || getLegKey(cand) === matchKey;
+    if (!same) return;
+    if (fromTop) isTopPick = true;
+    const key = `${String(cand.market || "").toUpperCase()}|${String(cand.selection || "").toUpperCase()}`;
+    if (!optMap.has(key)) {
+      optMap.set(key, {
+        ...cand,
+        match_id: mid != null ? mid : cand.match_id,
+        league: cand.league || matchRow.league,
+        match_date: cand.match_date || matchRow.match_date,
+        kickoff_time: cand.kickoff_time || matchRow.kickoff_time || "",
+        match: cand.match || matchRow.match,
+        xg: cand.xg || matchRow.xg || "-",
+        odds: Number(odds.toFixed(2)),
+        min_odds: Number((Number(cand.min_odds) || 1.01).toFixed(2)),
+        model_prob: Number(cand.model_prob || 0),
+        ev: cand.ev != null ? Number(cand.ev) : null,
+        has_real_odds: true,
+      });
+    }
+  };
+
+  if (Array.isArray(p.ranked_candidates)) {
+    for (const c of p.ranked_candidates) pushOpt(c, true);
+  }
+  if (Array.isArray(p.singles)) {
+    for (const c of p.singles) pushOpt(c, true);
+  }
+  if (mid != null && p.match_alternatives && Array.isArray(p.match_alternatives[String(mid)])) {
+    for (const c of p.match_alternatives[String(mid)]) pushOpt(c, true);
+  }
+  if (p.profile_singles && typeof p.profile_singles === "object") {
+    for (const arr of Object.values(p.profile_singles)) {
+      if (Array.isArray(arr)) for (const c of arr) pushOpt(c, true);
+    }
+  }
+  if (Array.isArray(matchRow?.real_options)) {
+    for (const c of matchRow.real_options) pushOpt(c, false);
+  }
+  if (matchRow?.best_model_pick && matchRow.best_model_pick.has_real_odds) {
+    pushOpt(matchRow.best_model_pick, false);
+  }
+
+  const realOptions = [...optMap.values()].sort(
+    (a, b) => (Number(b.ev) || 0) + 0.12 * (Number(b.model_prob) || 0) - ((Number(a.ev) || 0) + 0.12 * (Number(a.model_prob) || 0))
+  );
+
+  if (realOptions.length > 0) {
+    return {
+      tier: isTopPick ? "top_pick" : "model_real",
+      hasRealOdds: true,
+      isTopPick,
+      bestPick: realOptions[0],
+      realOptions: realOptions.slice(0, 3),
+    };
+  }
+
+  // Case 3: Fair Odds Only (no bookmaker odds feed -> NO fake EV, NO Kelly, read-only fair reference)
+  if (matchRow?.best_model_pick && !matchRow.best_model_pick.has_real_odds) {
+    const bp = matchRow.best_model_pick;
+    return {
+      tier: "fair_only",
+      hasRealOdds: false,
+      isTopPick: false,
+      bestPick: { ...bp, odds: null, ev: null, has_real_odds: false },
+      realOptions: [],
+    };
+  }
+
+  const p1 = Number(matchRow?.prob_1 || 0) / 100;
+  const px = Number(matchRow?.prob_x || 0) / 100;
+  const p2 = Number(matchRow?.prob_2 || 0) / 100;
+  const po25 = Number(matchRow?.prob_over25 || 0) / 100;
+  const statOpts = [
+    { market: "1X2", selection: "HOME", model_prob: p1 },
+    { market: "1X2", selection: "DRAW", model_prob: px },
+    { market: "1X2", selection: "AWAY", model_prob: p2 },
+    { market: "DOUBLE_CHANCE", selection: "1X", model_prob: p1 + px },
+    { market: "DOUBLE_CHANCE", selection: "X2", model_prob: px + p2 },
+    { market: "TOTALS", selection: "OVER_2.5", model_prob: po25 },
+    { market: "TOTALS", selection: "UNDER_2.5", model_prob: po25 > 0 ? Math.max(0, 1 - po25) : 0 },
+  ].filter((o) => o.model_prob > 0);
+  const balanced = statOpts.filter((o) => o.model_prob >= 0.42 && o.model_prob <= 0.85);
+  const chosen = (balanced.length ? balanced : statOpts).sort((a, b) => b.model_prob - a.model_prob)[0] || {
+    market: "1X2",
+    selection: "HOME",
+    model_prob: 0.5,
+  };
+  const pSafe = Math.max(0.05, chosen.model_prob);
+  return {
+    tier: "fair_only",
+    hasRealOdds: false,
+    isTopPick: false,
+    bestPick: {
+      match_id: mid,
+      league: matchRow?.league || "",
+      match_date: matchRow?.match_date || "",
+      kickoff_time: matchRow?.kickoff_time || "",
+      match: matchRow?.match || "",
+      market: chosen.market,
+      selection: chosen.selection,
+      odds: null,
+      fair_odds: Number((1 / pSafe).toFixed(2)),
+      min_odds: Number(((1 / pSafe) * 1.07).toFixed(2)),
+      model_prob: Number(chosen.model_prob.toFixed(4)),
+      ev: null,
+      xg: matchRow?.xg || "-",
+      has_real_odds: false,
+    },
+    realOptions: [],
+  };
+}
+
+function renderLeagues() {
+  const tabsBar = document.getElementById("leagueTabsBar");
+  const listEl = document.getElementById("leaguesList");
+  const countLbl = document.getElementById("leagueCountLabel");
+  const calBadge = document.getElementById("leagueCalibratedBadge");
+  if (!tabsBar || !listEl) return;
+
+  const pool = state.pool;
+  const allMatches = ((pool && pool.matches) || []).filter((m) => matchesDateWindow(m, state.leagueDaysFilter));
+
+  const countsByLeague = {};
+  for (const m of allMatches) {
+    const code = String(m.league || "").toUpperCase();
+    if (!code) continue;
+    countsByLeague[code] = (countsByLeague[code] || 0) + 1;
+  }
+
+  const knownOrder = [
+    ...LEAGUE_ORDER,
+    ...((pool && Array.isArray(pool.active_leagues) ? pool.active_leagues : []) || []),
+    ...Object.keys(countsByLeague),
+  ];
+  const uniqueOrder = [...new Set(knownOrder.map((c) => String(c || "").toUpperCase()).filter(Boolean))];
+  const visibleLeagues = uniqueOrder.filter((code) => (countsByLeague[code] || 0) > 0);
+
+  if (!visibleLeagues.length) {
+    tabsBar.innerHTML = "";
+    if (countLbl) countLbl.textContent = "0 partite in programma";
+    if (calBadge) calBadge.textContent = "";
+    listEl.innerHTML = `<div class="empty-state">Nessuna partita in programma per la finestra temporale selezionata.</div>`;
+    renderTicketDock();
+    return;
+  }
+
+  if (!visibleLeagues.includes(state.selectedLeagueTab)) {
+    state.selectedLeagueTab = visibleLeagues[0];
+  }
+
+  tabsBar.innerHTML = visibleLeagues
+    .map((code) => {
+      const active = code === state.selectedLeagueTab;
+      const flag = LEAGUE_FLAGS[code] || "⚽";
+      return `<button type="button" class="league-tab-btn${active ? " active" : ""}" data-ltab="${escapeHtml(code)}">${flag} ${escapeHtml(humanizeLeague(code))} <span class="lg-cnt">(${countsByLeague[code]})</span></button>`;
+    })
+    .join("");
+
+  tabsBar.querySelectorAll(".league-tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.selectedLeagueTab = btn.dataset.ltab;
+      haptic("light");
+      renderLeagues();
+    });
+  });
+
+  const q = state.leagueSearch.trim().toLowerCase();
+  const leagueMatches = allMatches
+    .filter((m) => {
+      if (String(m.league || "").toUpperCase() !== state.selectedLeagueTab) return false;
+      if (q && !String(m.match || "").toLowerCase().includes(q)) return false;
+      return true;
+    })
+    .sort((a, b) => String(a.kickoff_time || a.match_date || "").localeCompare(String(b.kickoff_time || b.match_date || "")));
+
+  const calibratedList = (pool && Array.isArray(pool.calibrated_leagues)) ? pool.calibrated_leagues.map((x) => String(x).toUpperCase()) : [];
+  const isCal = calibratedList.includes(state.selectedLeagueTab);
+  if (countLbl) countLbl.textContent = `${leagueMatches.length} partite · ${humanizeLeague(state.selectedLeagueTab)}`;
+  if (calBadge) {
+    calBadge.innerHTML = isCal
+      ? `<span class="pill green">✓ Calibrata</span>`
+      : `<span class="pill amber">⚠️ Non calibrata</span>`;
+  }
+
+  if (!leagueMatches.length) {
+    listEl.innerHTML = `<div class="empty-state">Nessuna partita trovata per i filtri selezionati in ${escapeHtml(humanizeLeague(state.selectedLeagueTab))}.</div>`;
+    renderTicketDock();
+    return;
+  }
+
+  const selectedMap = new Map(state.selectedLegs.map((lg) => [getLegKey(lg), lg]));
+  const fairByMatch = (pool && pool.fair_markets) || {};
+  const entriesByKey = {};
+
+  listEl.innerHTML = leagueMatches
+    .map((m) => {
+      const key = getLegKey(m);
+      const midStr = m.match_id != null ? String(m.match_id) : "";
+      const entry = resolveMatchExplorerEntry(m, pool);
+      entriesByKey[key] = entry;
+      const dt = formatDateIt(m.match_date, m.kickoff_time);
+      const isSel = selectedMap.has(key);
+
+      const tierBadge = entry.tier === "top_pick"
+        ? `<span class="pill green">⭐ Top Pick</span>`
+        : entry.tier === "model_real"
+        ? `<span class="pill amber">📊 Modello</span>`
+        : `<span class="pill muted">📐 Solo Fair Odds</span>`;
+
+      const probsStrip = `
+        <div class="match-probs-strip">
+          <div class="prob-cell">1<b>${Number(m.prob_1 || 0).toFixed(0)}%</b></div>
+          <div class="prob-cell">X<b>${Number(m.prob_x || 0).toFixed(0)}%</b></div>
+          <div class="prob-cell">2<b>${Number(m.prob_2 || 0).toFixed(0)}%</b></div>
+          <div class="prob-cell">O2.5<b>${Number(m.prob_over25 || 0).toFixed(0)}%</b></div>
+        </div>`;
+
+      let pickBoxHtml = "";
+      let altHtml = "";
+      if (entry.hasRealOdds) {
+        const activePick = selectedMap.get(key) || state.selectedLeagueAltByMatch[key] || entry.bestPick;
+        const selLbl = shortSelection(activePick.market, activePick.selection);
+        const evVal = activePick.ev != null ? Number(activePick.ev) * 100 : null;
+        const evChip = evVal != null
+          ? `<span class="pill ${evVal >= 0 ? "green" : "muted"}">EV ${evVal >= 0 ? "+" : ""}${evVal.toFixed(1)}%</span>`
+          : "";
+        pickBoxHtml = `
+          <div class="league-pick-box">
+            <div>
+              <div class="pick-metrics" style="margin-top:0;">
+                <span class="pill accent">${escapeHtml(selLbl)} @ ${Number(activePick.odds).toFixed(2)}</span>
+                <span class="pill">Prob ${(Number(activePick.model_prob || 0) * 100).toFixed(0)}%</span>
+                ${evChip}
+                <span class="pill">Min ${Number(activePick.min_odds || 1).toFixed(2)}</span>
+              </div>
+            </div>
+            <button type="button" class="btn-add-leg${isSel ? " added" : ""}" data-ladd="${escapeHtml(key)}">${isSel ? "✓ In schedina" : "➕ Aggiungi"}</button>
+          </div>`;
+        if (entry.realOptions.length > 1) {
+          altHtml = `<div class="alt-markets-row">${entry.realOptions
+            .map((a, idx) => {
+              const isCur = a.market === activePick.market && a.selection === activePick.selection;
+              return `<button type="button" class="alt-pill${isCur ? " active" : ""}" data-lalt-key="${escapeHtml(key)}" data-lalt-idx="${idx}">${escapeHtml(shortSelection(a.market, a.selection))} @ ${Number(a.odds).toFixed(2)}</button>`;
+            })
+            .join("")}</div>`;
+        }
+      } else {
+        const bp = entry.bestPick;
+        const selLbl = shortSelection(bp.market, bp.selection);
+        pickBoxHtml = `
+          <div class="league-pick-box fair-only">
+            <div>
+              <div class="pick-metrics" style="margin-top:0;">
+                <span class="pill muted">${escapeHtml(selLbl)}</span>
+                <span class="pill">Prob ${(Number(bp.model_prob || 0) * 100).toFixed(0)}%</span>
+                <span class="pill">Fair ${Number(bp.fair_odds || 1).toFixed(2)}</span>
+                <span class="pill">Min ADM ≥ ${Number(bp.min_odds || 1).toFixed(2)}</span>
+              </div>
+              <div class="fair-only-note">Quota bookmaker non disponibile: nessun calcolo +EV/Kelly automatico.</div>
+            </div>
+          </div>`;
+      }
+
+      const fairs = Array.isArray(m.fair_markets)
+        ? m.fair_markets
+        : (midStr && Array.isArray(fairByMatch[midStr]) ? fairByMatch[midStr] : []);
+      const fairHtml = fairs.length
+        ? `<div class="fair-markets-row">📐 <span>Min. ADM:</span> ${fairs
+            .map((f) => `<span class="fair-tag">${escapeHtml(f.label)} ≥ <b>${Number(f.min_adm_odds).toFixed(2)}</b></span>`)
+            .join(" ")}</div>`
+        : "";
+
+      return `
+        <div class="pick-card${isSel ? " selected" : ""}">
+          <div class="pick-head">
+            <span>${escapeHtml(dt)} · xG ${escapeHtml(m.xg || "-")}</span>
+            ${tierBadge}
+          </div>
+          <div class="pick-match">
+            <span>${escapeHtml(m.match)}</span>
+            <span class="pick-check">${isSel ? "✓" : ""}</span>
+          </div>
+          ${probsStrip}
+          ${pickBoxHtml}
+          ${altHtml}
+          ${fairHtml}
+        </div>`;
+    })
+    .join("");
+
+  listEl.querySelectorAll(".btn-add-leg").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const key = btn.dataset.ladd;
+      const entry = entriesByKey[key];
+      if (!entry || !entry.hasRealOdds) return;
+      const chosen = state.selectedLeagueAltByMatch[key] || entry.bestPick;
+      toggleLegSelection(chosen);
+    });
+  });
+
+  listEl.querySelectorAll("[data-lalt-key]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const key = btn.dataset.laltKey;
+      const idx = parseInt(btn.dataset.laltIdx || "0", 10);
+      const entry = entriesByKey[key];
+      const chosen = entry && entry.realOptions ? entry.realOptions[idx] : null;
+      if (!chosen) return;
+      state.selectedLeagueAltByMatch[key] = chosen;
+      const selIdx = state.selectedLegs.findIndex((l) => getLegKey(l) === key);
+      if (selIdx >= 0) {
+        state.selectedLegs[selIdx] = chosen;
+      }
+      haptic("light");
+      renderLeagues();
+      renderTicketDock();
+    });
+  });
+
+  renderTicketDock();
+}
+
 function renderSlips() {
   const bSlips = state.bootstrap?.slips || [];
   const openSlips = bSlips.filter((s) => String(s.status).toUpperCase() === "OPEN");
@@ -1015,6 +1406,7 @@ async function loadAllData(preserveSelection = false) {
     applyBuilderDefaultSelection();
   }
   renderBuilder();
+  renderLeagues();
   renderSlips();
   renderKpi();
   renderRadar();
@@ -1104,6 +1496,7 @@ function switchTab(tab) {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
+  if (tab === "leagues") renderLeagues();
   renderTicketDock();
   try {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1165,13 +1558,35 @@ function bindEvents() {
 
   document.querySelectorAll("[data-days]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const d = parseInt(btn.dataset.days || "7", 10);
-      state.daysFilter = [0, 3, 5, 7].includes(d) ? d : 7;
+      const raw = String(btn.dataset.days || "7");
+      if (raw === "weekend") {
+        state.daysFilter = "weekend";
+      } else {
+        const d = parseInt(raw, 10);
+        state.daysFilter = [0, 3, 5, 7].includes(d) ? d : 7;
+      }
       document.querySelectorAll("[data-days]").forEach((b) => b.classList.toggle("active", b === btn));
       applyBuilderDefaultSelection();
       renderBuilder();
     });
   });
+
+  document.querySelectorAll("[data-ldays]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const raw = String(btn.dataset.ldays || "7");
+      state.leagueDaysFilter = ["0", "weekend", "7"].includes(raw) ? raw : "7";
+      document.querySelectorAll("[data-ldays]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderLeagues();
+    });
+  });
+
+  const lgSearch = document.getElementById("leagueSearchInput");
+  if (lgSearch) {
+    lgSearch.addEventListener("input", (e) => {
+      state.leagueSearch = e.target.value || "";
+      renderLeagues();
+    });
+  }
 
   document.getElementById("searchInput").addEventListener("input", (e) => {
     state.search = e.target.value || "";
@@ -1204,6 +1619,7 @@ function bindEvents() {
   document.getElementById("btnClearTicket").addEventListener("click", () => {
     state.selectedLegs = [];
     renderBuilder();
+    renderLeagues();
   });
 
   const planInput = document.getElementById("planBudgetInput");
@@ -1266,9 +1682,17 @@ function hideSecurityGate() {
 function applyStartParam() {
   const sp = String(state.startParam || "").trim().toLowerCase();
   if (!sp) return;
-  if (["builder", "slips", "kpi", "radar"].includes(sp)) {
+  if (["builder", "leagues", "slips", "kpi", "radar"].includes(sp)) {
     switchTab(sp);
     return;
+  }
+  if (sp.startsWith("league_")) {
+    const code = sp.replace("league_", "").toUpperCase();
+    if (LEAGUE_ORDER.includes(code)) {
+      state.selectedLeagueTab = code;
+      switchTab("leagues");
+      return;
+    }
   }
   if (sp === "piano") {
     state.builderMode = "piano";

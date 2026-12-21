@@ -367,6 +367,7 @@ console.log(JSON.stringify({
         node_script = (
             "const state = { pool: null, daysFilter: 7, leagueFilter: 'ALL', search: '', targetLegs: 2, maxOddsCap: null, selectedAltByMatch: {}, selectedLegs: [] };\n"
             "function isFutureMatch() { return true; }\n"
+            "function matchesDateWindow() { return true; }\n"
             "function matchesLeagueGroup() { return true; }\n"
             "function humanizeLeague(c) { return c; }\n"
             + pool_fns
@@ -411,6 +412,86 @@ console.log(JSON.stringify({
         self.assertIn(3, cap_ids)
         self.assertNotIn(2, cap_ids)
         self.assertEqual(len(res["selAfterCap"]), 1)
+
+    def test_leagues_explorer_tabs_three_tiers_and_weekend_window(self) -> None:
+        index_html = (APP_DIR / "index.html").read_text(encoding="utf-8")
+        styles_css = (APP_DIR / "styles.css").read_text(encoding="utf-8")
+        app_js = (APP_DIR / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('id="view-leagues"', index_html)
+        self.assertIn('id="leagueTabsBar"', index_html)
+        self.assertIn('id="leaguesList"', index_html)
+        self.assertIn('data-tab="leagues"', index_html)
+        self.assertIn("Top Picks", index_html)
+        self.assertIn("Campionati", index_html)
+        self.assertIn('data-days="weekend"', index_html)
+        self.assertIn('data-ldays="weekend"', index_html)
+        self.assertIn("grid-template-columns: repeat(5, 1fr);", styles_css)
+        self.assertIn(".league-tab-btn", styles_css)
+
+        fn_start = app_js.index("function getLegKey(")
+        fn_end = app_js.index("function getUnifiedMatchMarkets(")
+        key_fn = app_js[fn_start:fn_end]
+
+        res_start = app_js.index("function resolveMatchExplorerEntry(")
+        res_end = app_js.index("function renderLeagues(")
+        res_fn = app_js[res_start:res_end]
+
+        date_start = app_js.index("function getRomeDateStr(")
+        date_end = app_js.index("function matchesLeagueGroup(")
+        date_fns = app_js[date_start:date_end]
+
+        node_script = (
+            "const state = { pool: null };\n"
+            + date_fns
+            + "\n"
+            + key_fn
+            + "\n"
+            + res_fn
+            + r"""
+const pool = {
+  ranked_candidates: [
+    { match_id: 10, league: "I1", match_date: "2026-12-26", match: "Inter - Como", market: "1X2", selection: "HOME", odds: 1.50, min_odds: 1.35, model_prob: 0.72, ev: 0.08 },
+  ],
+  singles: [],
+  match_alternatives: {},
+  profile_singles: {},
+};
+const mTop = { match_id: 10, league: "I1", match_date: "2026-12-26", match: "Inter - Como", prob_1: 72, prob_x: 18, prob_2: 10, prob_over25: 60 };
+const mReal = {
+  match_id: 20, league: "I1", match_date: "2026-12-26", match: "Roma - Parma", prob_1: 58, prob_x: 24, prob_2: 18, prob_over25: 55,
+  best_model_pick: { match_id: 20, league: "I1", match_date: "2026-12-26", match: "Roma - Parma", market: "1X2", selection: "HOME", odds: 1.65, min_odds: 1.78, model_prob: 0.58, ev: -0.043, has_real_odds: true },
+};
+const mFair = { match_id: 30, league: "E0", match_date: "2026-12-26", match: "Arsenal - Wolves", prob_1: 70, prob_x: 18, prob_2: 12, prob_over25: 62 };
+
+const eTop = resolveMatchExplorerEntry(mTop, pool);
+const eReal = resolveMatchExplorerEntry(mReal, pool);
+const eFair = resolveMatchExplorerEntry(mFair, pool);
+
+const today = getRomeDateStr(0);
+const weekendOk = matchesDateWindow({ match_date: today, kickoff_time: "" }, "weekend");
+console.log(JSON.stringify({
+  top: { tier: eTop.tier, hasReal: eTop.hasRealOdds, odds: eTop.bestPick.odds },
+  real: { tier: eReal.tier, hasReal: eReal.hasRealOdds, odds: eReal.bestPick.odds, ev: eReal.bestPick.ev },
+  fair: { tier: eFair.tier, hasReal: eFair.hasRealOdds, odds: eFair.bestPick.odds, ev: eFair.bestPick.ev, fairOdds: eFair.bestPick.fair_odds },
+  weekendBool: typeof weekendOk === "boolean",
+}));
+"""
+        )
+        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        res = json.loads(proc.stdout.strip())
+        self.assertEqual(res["top"]["tier"], "top_pick")
+        self.assertTrue(res["top"]["hasReal"])
+        self.assertEqual(res["real"]["tier"], "model_real")
+        self.assertTrue(res["real"]["hasReal"])
+        self.assertEqual(res["real"]["odds"], 1.65)
+        self.assertEqual(res["fair"]["tier"], "fair_only")
+        self.assertFalse(res["fair"]["hasReal"])
+        self.assertIsNone(res["fair"]["odds"])
+        self.assertIsNone(res["fair"]["ev"])
+        self.assertGreater(res["fair"]["fairOdds"], 1.0)
+        self.assertTrue(res["weekendBool"])
 
 
 if __name__ == "__main__":

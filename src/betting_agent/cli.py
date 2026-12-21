@@ -432,6 +432,69 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             for mk, sel, lbl, pr in sorted(raw_fair, key=lambda x: x[3], reverse=True)
             if 0.38 <= float(pr) <= 0.84
         ][:3]
+        # Build best_model_pick & real_options for League Explorer (zero extra API calls)
+        real_options_list: list[dict[str, Any]] = []
+        best_model_pick: dict[str, Any]
+        if extracted:
+            scored_ext = sorted(
+                extracted,
+                key=lambda c: (0 if float(c.odds) >= 1.15 else 1, -(float(c.ev) + 0.12 * float(c.model_prob))),
+            )
+            seen_opt: set[tuple[str, str]] = set()
+            for c in scored_ext:
+                ok_key = (c.market, c.selection)
+                if ok_key in seen_opt:
+                    continue
+                seen_opt.add(ok_key)
+                real_options_list.append(
+                    {
+                        "match_id": m_id,
+                        "league": str(m["league_code"]),
+                        "match_date": str(m["match_date"]),
+                        "kickoff_time": ko_str,
+                        "match": f"{m['home_team']} - {m['away_team']}",
+                        "market": c.market,
+                        "selection": c.selection,
+                        "odds": round(float(c.odds), 2),
+                        "min_odds": round(float(c.min_odds), 2),
+                        "model_prob": round(float(c.model_prob), 4),
+                        "ev": round(float(c.ev), 4),
+                        "xg": f"{pred.expected_home_goals:.2f}-{pred.expected_away_goals:.2f}",
+                        "has_real_odds": True,
+                    }
+                )
+                if len(real_options_list) >= 3:
+                    break
+            best_model_pick = dict(real_options_list[0])
+        else:
+            stat_opts = [
+                ("1X2", "HOME", float(pred.prob_home)),
+                ("1X2", "DRAW", float(pred.prob_draw)),
+                ("1X2", "AWAY", float(pred.prob_away)),
+                ("DOUBLE_CHANCE", "1X", float(pred.prob_1x)),
+                ("DOUBLE_CHANCE", "X2", float(pred.prob_x2)),
+                ("TOTALS", "OVER_2.5", float(pred.prob_over25)),
+                ("TOTALS", "UNDER_2.5", float(pred.prob_under25)),
+            ]
+            bal_opts = [o for o in stat_opts if 0.42 <= o[2] <= 0.85]
+            mk, sel, p_val = max(bal_opts if bal_opts else stat_opts, key=lambda x: x[2])
+            p_safe = max(0.05, p_val)
+            best_model_pick = {
+                "match_id": m_id,
+                "league": str(m["league_code"]),
+                "match_date": str(m["match_date"]),
+                "kickoff_time": ko_str,
+                "match": f"{m['home_team']} - {m['away_team']}",
+                "market": mk,
+                "selection": sel,
+                "odds": None,
+                "fair_odds": round(1.0 / p_safe, 2),
+                "min_odds": round((1.0 / p_safe) * 1.07, 2),
+                "model_prob": round(p_val, 4),
+                "ev": None,
+                "xg": f"{pred.expected_home_goals:.2f}-{pred.expected_away_goals:.2f}",
+                "has_real_odds": False,
+            }
         match_sum = {
             "match_id": m_id,
             "league": str(m["league_code"]),
@@ -444,6 +507,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
             "prob_2": round(pred.prob_away * 100, 1),
             "prob_over25": round(pred.prob_over25 * 100, 1),
             "fair_markets": fair_markets_list,
+            "best_model_pick": best_model_pick,
+            "real_options": real_options_list,
         }
         matches_summary.append(match_sum)
 

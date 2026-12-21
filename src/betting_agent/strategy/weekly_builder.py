@@ -371,10 +371,90 @@ def build_weekly_pool_payload(
         tags_map=tags_map,
     )
 
+    calibrated_set = {str(lg).upper() for lg in (profiles_data.get("calibrated_leagues") or [])}
+    top_pick_match_ids = {int(c["match_id"]) for c in ranked_candidates if c.get("match_id") is not None}
+    cands_by_mid: dict[int, list[BetCandidate]] = {}
+    for c in candidates:
+        if c.match_id is not None:
+            cands_by_mid.setdefault(int(c.match_id), []).append(c)
+
+    enriched_matches: list[dict[str, Any]] = []
+    seen_league_codes: set[str] = set()
+    for ms_raw in (matches_summary or []):
+        ms = dict(ms_raw)
+        lg_code = str(ms.get("league") or "").upper()
+        if lg_code:
+            seen_league_codes.add(lg_code)
+        mid_val = ms.get("match_id")
+        mid_int = int(mid_val) if mid_val is not None else None
+        ms["calibrated"] = lg_code in calibrated_set
+        ms["is_top_pick"] = (mid_int is not None and mid_int in top_pick_match_ids)
+        if not ms.get("best_model_pick"):
+            mcands = cands_by_mid.get(mid_int, []) if mid_int is not None else []
+            if mcands:
+                best_c = max(mcands, key=lambda c: c.ev + 0.12 * c.model_prob)
+                ms["best_model_pick"] = {
+                    "match_id": best_c.match_id,
+                    "league": lg_code,
+                    "match_date": str(ms.get("match_date") or best_c.match_date),
+                    "kickoff_time": str(ms.get("kickoff_time") or best_c.kickoff_time or ""),
+                    "match": str(ms.get("match") or f"{best_c.home_team} - {best_c.away_team}"),
+                    "market": best_c.market,
+                    "selection": best_c.selection,
+                    "odds": round(float(best_c.odds), 2),
+                    "min_odds": round(float(best_c.min_odds), 2),
+                    "model_prob": round(float(best_c.model_prob), 4),
+                    "ev": round(float(best_c.ev), 4),
+                    "xg": str(ms.get("xg") or f"{best_c.expected_home_goals:.2f}-{best_c.expected_away_goals:.2f}"),
+                    "has_real_odds": True,
+                }
+            else:
+                p1 = float(ms.get("prob_1") or 0.0) / 100.0
+                px = float(ms.get("prob_x") or 0.0) / 100.0
+                p2 = float(ms.get("prob_2") or 0.0) / 100.0
+                po25 = float(ms.get("prob_over25") or 0.0) / 100.0
+                stat_opts = [
+                    ("1X2", "HOME", p1),
+                    ("1X2", "DRAW", px),
+                    ("1X2", "AWAY", p2),
+                    ("DOUBLE_CHANCE", "1X", p1 + px),
+                    ("DOUBLE_CHANCE", "X2", px + p2),
+                    ("TOTALS", "OVER_2.5", po25),
+                    ("TOTALS", "UNDER_2.5", max(0.0, 1.0 - po25) if po25 > 0 else 0.0),
+                ]
+                stat_opts = [o for o in stat_opts if o[2] > 0.0]
+                if stat_opts:
+                    bal_opts = [o for o in stat_opts if 0.42 <= o[2] <= 0.85]
+                    mk, sel, p_val = max(bal_opts if bal_opts else stat_opts, key=lambda x: x[2])
+                    p_safe = max(0.05, p_val)
+                    ms["best_model_pick"] = {
+                        "match_id": mid_int,
+                        "league": lg_code,
+                        "match_date": str(ms.get("match_date") or ""),
+                        "kickoff_time": str(ms.get("kickoff_time") or ""),
+                        "match": str(ms.get("match") or ""),
+                        "market": mk,
+                        "selection": sel,
+                        "odds": None,
+                        "fair_odds": round(1.0 / p_safe, 2),
+                        "min_odds": round((1.0 / p_safe) * 1.07, 2),
+                        "model_prob": round(p_val, 4),
+                        "ev": None,
+                        "xg": str(ms.get("xg") or "-"),
+                        "has_real_odds": False,
+                    }
+        enriched_matches.append(ms)
+
+    league_priority = ["I1", "E0", "SP1", "D1", "I2", "F1", "UCL", "UEL", "E1", "N1", "P1", "B1"]
+    active_leagues = [lg for lg in league_priority if lg in seen_league_codes] + sorted(
+        lg for lg in seen_league_codes if lg not in league_priority
+    )
+
     return {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "default_mode": profiles_data["default_mode"],
-        "matches_count": len(matches_summary or []),
+        "matches_count": len(enriched_matches),
+        "active_leagues": active_leagues,
         "singles": singles,
         "presets": {k: v for k, v in presets.items() if v is not None},
         "ranked_candidates": ranked_candidates,
@@ -398,7 +478,7 @@ def build_weekly_pool_payload(
             "all": sorted_props[:36],
         },
         "dossiers": match_dossiers,
-        "matches": matches_summary or [],
+        "matches": enriched_matches,
     }
 
 

@@ -133,6 +133,7 @@
           </div>
           <div class="chip-row compact" id="dateFilterBar">
             <button class="chip-btn sm" data-days="0" type="button">🔥 Oggi</button>
+            <button class="chip-btn sm" data-days="weekend" type="button">🗓 Weekend</button>
             <button class="chip-btn sm" data-days="3" type="button">⏳ 3g</button>
             <button class="chip-btn sm" data-days="5" type="button">📆 5g</button>
             <button class="chip-btn sm active" data-days="7" type="button">📅 7g</button>
@@ -154,7 +155,34 @@
         <div id="builderList" class="cards-stack"></div>
       </section>
 
-      <!-- TAB 2: LE MIE SCHEDINE -->
+      <!-- TAB 2: ESPLORA CAMPIONATI -->
+      <section class="tab-view" id="view-leagues">
+        <div id="leagueTabsBar" class="league-tabs-bar" role="tablist"></div>
+
+        <div class="filter-bar">
+          <div class="chip-row compact" id="leagueDateFilterBar">
+            <button class="chip-btn sm" data-ldays="0" type="button">🔥 Oggi</button>
+            <button class="chip-btn sm" data-ldays="weekend" type="button">🗓 Weekend</button>
+            <button class="chip-btn sm active" data-ldays="7" type="button">📅 7g</button>
+          </div>
+          <input
+            type="search"
+            id="leagueSearchInput"
+            class="search-input"
+            placeholder="🔎 Cerca squadra nel campionato..."
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="section-meta">
+          <span id="leagueCountLabel">0 partite in programma</span>
+          <span id="leagueCalibratedBadge"></span>
+        </div>
+
+        <div id="leaguesList" class="cards-stack"></div>
+      </section>
+
+      <!-- TAB 3: LE MIE SCHEDINE -->
       <section class="tab-view" id="view-slips">
         <div class="mode-switch">
           <button class="seg-btn active" data-sttab="open" id="btnSlipTabOpen" type="button">🟢 Aperte (0)</button>
@@ -220,8 +248,12 @@
     <!-- BOTTOM TAB NAVIGATION -->
     <nav class="bottom-nav">
       <button class="nav-btn active" data-tab="builder" type="button">
-        <span class="nav-ic">🎟</span>
-        <span class="nav-lbl">Costruttore</span>
+        <span class="nav-ic">⭐</span>
+        <span class="nav-lbl">Top Picks</span>
+      </button>
+      <button class="nav-btn" data-tab="leagues" type="button">
+        <span class="nav-ic">🏆</span>
+        <span class="nav-lbl">Campionati</span>
       </button>
       <button class="nav-btn" data-tab="slips" type="button">
         <span class="nav-ic">📋</span>
