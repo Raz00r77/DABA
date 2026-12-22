@@ -1,38 +1,45 @@
 {
-  "updated_at": "2026-12-21 22:11 UTC",
+  "updated_at": "2026-12-22 04:02 UTC",
   "total_picks": 51,
-  "settled_picks": 31,
-  "pending_picks": 20,
-  "wins": 8,
-  "losses": 23,
-  "win_rate_pct": 25.81,
-  "total_staked_units": 58.02,
-  "total_pnl_units": -16.73,
-  "yield_pct": -28.83,
-  "avg_clv_pct": 9.19,
+  "settled_picks": 41,
+  "pending_picks": 10,
+  "wins": 10,
+  "losses": 31,
+  "win_rate_pct": 24.39,
+  "total_staked_units": 71.56,
+  "total_pnl_units": -24.18,
+  "yield_pct": -33.79,
+  "avg_clv_pct": 19.14,
   "by_pick_type": {
     "SINGLE": {
-      "settled": 31,
-      "wins": 8,
-      "staked_units": 58.02,
-      "pnl_units": -16.73,
-      "yield_pct": -28.83
+      "settled": 37,
+      "wins": 10,
+      "staked_units": 69.56,
+      "pnl_units": -22.18,
+      "yield_pct": -31.89
+    },
+    "SCHEDINA": {
+      "settled": 4,
+      "wins": 0,
+      "staked_units": 2.0,
+      "pnl_units": -2.0,
+      "yield_pct": -100.0
     }
   },
   "by_league": {
     "I1": {
-      "settled": 11,
+      "settled": 17,
       "wins": 2,
-      "staked_units": 21.45,
-      "pnl_units": -14.23,
-      "yield_pct": -66.34
+      "staked_units": 26.4,
+      "pnl_units": -19.17,
+      "yield_pct": -72.61
     },
     "I2": {
-      "settled": 5,
+      "settled": 6,
       "wins": 2,
-      "staked_units": 8.13,
-      "pnl_units": 6.73,
-      "yield_pct": 82.78
+      "staked_units": 8.38,
+      "pnl_units": 6.48,
+      "yield_pct": 77.33
     },
     "UEL": {
       "settled": 2,
@@ -49,17 +56,38 @@
       "yield_pct": -100.0
     },
     "E0": {
-      "settled": 7,
+      "settled": 9,
       "wins": 4,
-      "staked_units": 15.65,
-      "pnl_units": 3.56,
-      "yield_pct": 22.75
+      "staked_units": 16.07,
+      "pnl_units": 3.14,
+      "yield_pct": 19.54
+    },
+    "SP1": {
+      "settled": 4,
+      "wins": 1,
+      "staked_units": 6.87,
+      "pnl_units": -1.59,
+      "yield_pct": -23.14
+    },
+    "N1": {
+      "settled": 1,
+      "wins": 1,
+      "staked_units": 0.81,
+      "pnl_units": 0.0,
+      "yield_pct": 0.0
     },
     "P1": {
       "settled": 1,
       "wins": 0,
       "staked_units": 3.0,
       "pnl_units": -3.0,
+      "yield_pct": -100.0
+    },
+    "B1": {
+      "settled": 1,
+      "wins": 0,
+      "staked_units": 0.25,
+      "pnl_units": -0.25,
       "yield_pct": -100.0
     }
   },
@@ -77,25 +105,35 @@
     92.18,
     90.52,
     89.69,
-    88.89,
-    85.89,
-    86.86,
-    85.96,
-    84.93,
-    84.93,
-    82.56,
-    79.56,
-    80.96,
-    80.17,
-    84.42,
-    86.55,
-    88.86,
-    91.53,
-    91.12,
-    88.12,
-    85.12,
-    83.83,
-    83.27
+    88.99,
+    88.19,
+    85.19,
+    86.16,
+    85.26,
+    85.26,
+    84.23,
+    84.23,
+    81.86,
+    78.86,
+    80.26,
+    79.76,
+    78.97,
+    83.22,
+    82.19,
+    81.69,
+    83.82,
+    86.13,
+    88.8,
+    85.8,
+    88.08,
+    87.67,
+    84.67,
+    81.67,
+    78.67,
+    77.38,
+    76.88,
+    76.32,
+    75.82
   ],
   "recent_picks": [
     {
@@ -177,8 +215,8 @@
       "stake_units": 0.5,
       "risk_flag": "OK",
       "rationale": "Il modello evidenzia un EV eccellente su entrambe le gare di Serie A e sulla Jupiler Pro League. Le condizioni meteo sono ottimali per il gioco offensivo e non risultano defezioni pesanti dell'ultimo minuto. Schedina solida e ben bilanciata.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -0.5,
       "clv_pct": null,
       "telegram_message_id": 348,
       "model_version": "v2.0"
@@ -211,8 +249,8 @@
       "stake_units": 0.5,
       "risk_flag": "OK",
       "rationale": "Il modello evidenzia un EV complessivo eccellente (89.57%). Le condizioni meteo sono ottimali e non risultano defezioni pesanti dell'ultimo minuto. I dati xG supportano pienamente i mercati scelti per entrambe le leghe.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -0.5,
       "clv_pct": null,
       "telegram_message_id": 282,
       "model_version": "v2.0"
@@ -279,8 +317,8 @@
       "stake_units": 3.0,
       "risk_flag": "OK",
       "rationale": "Il modello evidenzia un EV eccezionale del 24.42% su una probabilità stimata del 64.8%. Gli expected goals confermano una buona produzione offensiva da entrambi i lati. Nessun infortunio di rilievo o fattore meteo negativo ostacola la giocata.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -3.0,
       "clv_pct": null,
       "telegram_message_id": 277,
       "model_version": "v2.0"
@@ -347,9 +385,9 @@
       "stake_units": 3.0,
       "risk_flag": "OK",
       "rationale": "",
-      "status": "PENDING",
-      "pnl_units": 0.0,
-      "clv_pct": null,
+      "status": "WON",
+      "pnl_units": 2.28,
+      "clv_pct": -1.46,
       "telegram_message_id": 109,
       "model_version": "v2.0"
     },
@@ -364,8 +402,8 @@
       "stake_units": 3.0,
       "risk_flag": "OK",
       "rationale": "Il modello indica un forte valore atteso (+EV 24.9%) sulla quota 1.94 per il BTTS. Non emergono problemi da infortuni, news o fattori esterni. La giocata rispetta i parametri di solidità quantitativa.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -3.0,
       "clv_pct": null,
       "telegram_message_id": 104,
       "model_version": "v2.0"
@@ -432,8 +470,8 @@
       "stake_units": 0.5,
       "risk_flag": "OK",
       "rationale": "La multipla presenta un valore atteso eccezionale su tutte e tre le selezioni (BTTS e Over 2.5). I dati xG confermano trend offensivi elevati e non emergono notizie di infermeria o turnover tali da compromettere l'affidabilità della giocata. Il rischio è perfettamente in linea con i modelli.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -0.5,
       "clv_pct": null,
       "telegram_message_id": 477,
       "model_version": "v2.0"
@@ -449,9 +487,9 @@
       "stake_units": 1.03,
       "risk_flag": "REDUCE_STAKE",
       "rationale": "Il modello evidenzia un EV eccezionale del 24.81% sull'Atalanta a quota 3.05. Tuttavia, la sfida contro il Napoli è estremamente incerta e gli xG attesi sono molto ravvicinati (1.94 - 1.87). Meteo e infortuni non destano allarme, ma vista la volatilità del big match si consiglia prudenza dimezzando lo stake.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
-      "clv_pct": null,
+      "status": "LOST",
+      "pnl_units": -1.03,
+      "clv_pct": -0.97,
       "telegram_message_id": 476,
       "model_version": "v2.0"
     },
@@ -500,8 +538,8 @@
       "stake_units": 0.5,
       "risk_flag": "OK",
       "rationale": "La schedina presenta un EV eccellente e metriche xG solide su tutte le leg. Le news non evidenziano problemi critici per le squadre coinvolte nei match e le condizioni meteorologiche sono ottimali. Giocata promossa a pieno stake.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -0.5,
       "clv_pct": null,
       "telegram_message_id": 421,
       "model_version": "v2.0"
@@ -602,9 +640,9 @@
       "stake_units": 0.81,
       "risk_flag": "REDUCE_STAKE",
       "rationale": "Il modello rileva un EV eccezionale (24.84%) sul Go Ahead Eagles DNB contro l'Ajax a quota 3.88. Nonostante la forte spinta matematica, la caratura dell'avversario e la mancanza di dati specifici consigliano prudenza: meglio dimezzare lo stake per gestire la varianza elevata.",
-      "status": "PENDING",
+      "status": "WON",
       "pnl_units": 0.0,
-      "clv_pct": null,
+      "clv_pct": 288.0,
       "telegram_message_id": 303,
       "model_version": "v2.0"
     }
