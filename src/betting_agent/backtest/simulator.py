@@ -38,6 +38,10 @@ def run_walk_forward_backtest(
     warmup_matches: int = 120,
     retrain_every: int = 20,
     min_ev: float = 0.04,
+    max_ev: float | None = None,
+    min_odds: float = 1.45,
+    max_odds: float = 4.50,
+    min_model_prob: float = 0.25,
     kelly_fraction: float = 0.25,
     max_stake_pct: float = 0.03,
     initial_bankroll: float = 100.0,
@@ -172,7 +176,8 @@ def run_walk_forward_backtest(
         sel, p_mod, odds, p_close_fair, is_win = best
         ev = compute_ev(p_mod, odds)
 
-        if ev >= min_ev and 1.45 <= odds <= 4.50 and p_mod >= 0.25:
+        ev_ok = ev >= min_ev and (max_ev is None or ev <= max_ev)
+        if ev_ok and min_odds <= odds <= max_odds and p_mod >= min_model_prob:
             stake_frac = fractional_kelly_stake(
                 model_prob=p_mod,
                 decimal_odds=odds,

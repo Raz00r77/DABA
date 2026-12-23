@@ -752,7 +752,7 @@ def apply_market_shrinkage(
     market_weight: float = 0.20,
 ) -> MatchPrediction:
     """Blend model probabilities toward Shin-devigged sharp/market line and rescale 9x9 matrix."""
-    w = max(0.0, min(0.5, market_weight))
+    w = max(0.0, min(0.75, market_weight))
     if w <= 0.0:
         return pred
 
@@ -848,4 +848,13 @@ def apply_market_shrinkage(
         prob_combo_1x_o15=grid["prob_combo_1x_o15"],
         prob_combo_x2_o15=grid["prob_combo_x2_o15"],
         prob_combo_2_o15=grid["prob_combo_2_o15"],
+        prob_home_mg_1_2=grid.get("prob_home_mg_1_2", 0.0),
+        prob_home_mg_1_3=grid.get("prob_home_mg_1_3", 0.0),
+        prob_home_mg_2_3=grid.get("prob_home_mg_2_3", 0.0),
+        prob_away_mg_1_2=grid.get("prob_away_mg_1_2", 0.0),
+        prob_away_mg_1_3=grid.get("prob_away_mg_1_3", 0.0),
+        prob_away_mg_0_1=grid.get("prob_away_mg_0_1", 0.0),
+        prob_sum_goals_0_1=grid.get("prob_sum_goals_0_1", 0.0),
+        prob_sum_goals_2_3=grid.get("prob_sum_goals_2_3", 0.0),
+        prob_sum_goals_4_plus=grid.get("prob_sum_goals_4_plus", 0.0),
     )

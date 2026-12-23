@@ -15,8 +15,10 @@ class TestGuardrailsV191(unittest.TestCase):
         self.assertIn("F1", leagues)
         cfg = get_strategy_config()
         self.assertEqual(cfg.model.min_team_matches, 6)
-        self.assertAlmostEqual(cfg.model.market_shrinkage_weight, 0.20, places=2)
-        self.assertAlmostEqual(cfg.value_filter.max_ev_single, 0.25, places=2)
+        self.assertAlmostEqual(cfg.model.market_shrinkage_weight, 0.50, places=2)
+        self.assertAlmostEqual(cfg.value_filter.max_ev_single, 0.12, places=2)
+        self.assertAlmostEqual(cfg.value_filter.max_odds_single, 2.50, places=2)
+        self.assertAlmostEqual(cfg.value_filter.min_model_prob_single, 0.50, places=2)
 
     def test_cold_start_history_check_and_market_shrinkage(self):
         matches = make_synthetic_season(120, seed=5)
@@ -36,6 +38,8 @@ class TestGuardrailsV191(unittest.TestCase):
         )
         self.assertAlmostEqual(shrunk.prob_home + shrunk.prob_draw + shrunk.prob_away, 1.0, places=4)
         self.assertAlmostEqual(shrunk.prob_over25 + shrunk.prob_under25, 1.0, places=4)
+        self.assertGreater(shrunk.prob_home_mg_1_2, 0.0)
+        self.assertGreater(shrunk.prob_sum_goals_2_3, 0.0)
 
     def test_anomalous_ev_and_high_odds_rejected(self):
         cfg = get_strategy_config()
