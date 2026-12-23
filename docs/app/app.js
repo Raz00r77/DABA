@@ -67,6 +67,9 @@ const state = {
   leagueDaysFilter: "7",
   leagueSearch: "",
   selectedLegs: [], // array of candidate objects (max 1 per match)
+  userOddsByKey: {}, // legBookKey -> user's real bookmaker odds override
+  copilotOpen: false,
+  edgeDim: "legs", // "legs" | "league" | "market"
   slipsTab: "open", // "open" | "closed"
   pool: null,
   stats: null,
@@ -323,6 +326,352 @@ function toggleLegSelection(leg) {
   renderTicketDock();
 }
 
+function getLegBookKey(leg) {
+  return `${getLegKey(leg)}|${String(leg?.market || "").toUpperCase()}|${String(leg?.selection || "").toUpperCase()}`;
+}
+
+function getEffectiveOdds(leg) {
+  const bk = getLegBookKey(leg);
+  const custom = Number(state.userOddsByKey[bk]);
+  if (isFinite(custom) && custom > 1.01) return Number(custom.toFixed(2));
+  return Number((Number(leg?.odds) || 1.01).toFixed(2));
+}
+
+function estimateLegVigPct(leg) {
+  if (leg?.market_vig_pct != null && isFinite(Number(leg.market_vig_pct))) {
+    return Math.max(0, Number(leg.market_vig_pct));
+  }
+  const m = String(leg?.market || "").toUpperCase();
+  const s = String(leg?.selection || "").toUpperCase();
+  if (m === "1X2") return 5.2;
+  if (m === "TOTALS" && (s === "OVER_2.5" || s === "UNDER_2.5")) return 5.8;
+  if (m === "DOUBLE_CHANCE" || m === "DNB") return 7.0;
+  return 9.5;
+}
+
+function evaluateBookmakerOdds(leg, bookOdds, bankrollRef = 100) {
+  const p = Math.max(0.01, Math.min(0.99, Number(leg?.model_prob || 0.5)));
+  const q = Number(bookOdds);
+  const minOdds = Number(leg?.min_odds || (1 / p) * 1.02);
+  if (!isFinite(q) || q <= 1.01) return null;
+  const ev = p * q - 1.0;
+  const evPct = ev * 100;
+  const kellyFull = q > 1.0 ? Math.max(0, (p * (q - 1) - (1 - p)) / (q - 1)) : 0;
+  const stakePct = Math.min(0.03, kellyFull * 0.25);
+  const stakeSug = Math.round(bankrollRef * stakePct * 100) / 100;
+  let status = "stop";
+  let label = "🔴 PASSO";
+  if (q >= minOdds - 1e-6 || ev >= 0.035) {
+    status = "go";
+    label = "🟢 GIOCABILE";
+  } else if (ev >= 0) {
+    status = "warn";
+    label = "🟡 AL LIMITE";
+  }
+  return { ev, evPct, minOdds, stakePct: stakePct * 100, stakeSug, status, label };
+}
+
+function renderExtraBadgesHtml(item) {
+  const pills = [];
+  if (item?.sharp_edge_pct != null && isFinite(Number(item.sharp_edge_pct))) {
+    const se = Number(item.sharp_edge_pct);
+    if (se >= 0.5) {
+      pills.push(`<span class="pill accent">💎 Sharp ${se >= 0 ? "+" : ""}${se.toFixed(1)}%</span>`);
+    }
+  }
+  if (item?.market_vig_pct != null && isFinite(Number(item.market_vig_pct))) {
+    const vig = Number(item.market_vig_pct);
+    const tier = item.vig_tier || (vig <= 5.5 ? "LOW" : vig <= 8.0 ? "MED" : "HIGH");
+    const cls = tier === "LOW" ? "green" : tier === "MED" ? "" : "amber";
+    pills.push(`<span class="pill ${cls}">Vig ${vig.toFixed(1)}%</span>`);
+  }
+  if (item?.xg_adjustment && item.xg_adjustment.reason) {
+    const dh = Number(item.xg_adjustment.delta_home || 0);
+    const da = Number(item.xg_adjustment.delta_away || 0);
+    const lbl = dh !== 0 || da !== 0 ? `${dh >= 0 ? "+" : ""}${dh.toFixed(2)}/${da >= 0 ? "+" : ""}${da.toFixed(2)}` : "";
+    pills.push(`<span class="pill xg-adj-pill" title="${escapeHtml(item.xg_adjustment.reason)}">🩹 xG Δ ${escapeHtml(lbl)}</span>`);
+  }
+  return pills.join("");
+}
+
+function renderBookCheckRow(item) {
+  const bk = getLegBookKey(item);
+  const curVal = state.userOddsByKey[bk];
+  const evalObj = curVal != null ? evaluateBookmakerOdds(item, curVal, Math.max(20, state.planBudgetEur || 100)) : null;
+  const semHtml = evalObj
+    ? `<div class="book-semaforo ${evalObj.status}">${evalObj.label} · EV ${evalObj.evPct >= 0 ? "+" : ""}${evalObj.evPct.toFixed(1)}%${
+        evalObj.status === "go" && evalObj.stakeSug > 0 ? ` · ${evalObj.stakeSug.toFixed(1)}€` : ""
+      }</div>`
+    : `<div class="leg-meta">Min ${Number(item.min_odds || 1).toFixed(2)}${item.sharp_fair_odds ? ` · Sharp ${Number(item.sharp_fair_odds).toFixed(2)}` : ""}</div>`;
+  return `
+    <div class="book-check-row" data-book-stop="1">
+      <div class="book-check-left">
+        <span>📱 Quota book:</span>
+        <input type="number" class="book-odds-input" data-book-key="${escapeHtml(bk)}" step="0.01" min="1.02" max="50" placeholder="${Number(item.odds || 1.5).toFixed(2)}" value="${curVal != null ? Number(curVal).toFixed(2) : ""}" />
+      </div>
+      ${semHtml}
+    </div>`;
+}
+
+function bindBookCheckInputs(container) {
+  if (!container) return;
+  container.querySelectorAll("[data-book-stop]").forEach((el) => {
+    el.addEventListener("click", (ev) => ev.stopPropagation());
+  });
+  container.querySelectorAll(".book-odds-input").forEach((inp) => {
+    inp.addEventListener("click", (ev) => ev.stopPropagation());
+    inp.addEventListener("change", (ev) => {
+      ev.stopPropagation();
+      const bk = inp.dataset.bookKey;
+      const v = parseFloat(inp.value);
+      if (!isNaN(v) && v > 1.01) {
+        state.userOddsByKey[bk] = Number(v.toFixed(2));
+      } else {
+        delete state.userOddsByKey[bk];
+      }
+      renderBuilder();
+      renderLeagues();
+      renderTicketDock();
+    });
+  });
+}
+
+function analyzeSlipCopilot(legs, stakeEur) {
+  const stake = Math.max(0.5, Number(stakeEur) || 5);
+  let totalOdds = 1.0;
+  let totalProb = 1.0;
+  let payoutRetention = 1.0;
+  const leagueCounts = {};
+  const slotCounts = {};
+  const alerts = [];
+
+  for (const lg of legs) {
+    const q = getEffectiveOdds(lg);
+    const p = Math.max(0.01, Math.min(0.99, Number(lg.model_prob || 0.5)));
+    totalOdds *= q;
+    totalProb *= p;
+    const vig = estimateLegVigPct(lg) / 100.0;
+    payoutRetention *= Math.max(0.5, 1.0 - vig);
+
+    const lc = String(lg.league || "").toUpperCase();
+    if (lc) leagueCounts[lc] = (leagueCounts[lc] || 0) + 1;
+
+    const koRaw = lg.kickoff_time || lg.match_date || "";
+    const slotKey = String(koRaw).includes("T") ? String(koRaw).slice(0, 13) : String(koRaw).slice(0, 10);
+    if (slotKey) slotCounts[slotKey] = (slotCounts[slotKey] || 0) + 1;
+
+    const badge = String(lg.badge || "");
+    const tags = Array.isArray(lg.tags) ? lg.tags : [];
+    if (badge.includes("STEAM AGAINST")) {
+      alerts.push({ danger: true, text: `⛔ STEAM AGAINST su ${lg.match}: il mercato sharp si muove contro la pick.` });
+    }
+    if (tags.includes("KEY_INJURY") || tags.includes("TURNOVER_ALERT")) {
+      alerts.push({ danger: false, text: `🩹 Rischio rosa (${tags.join(", ")}) su ${lg.match}.` });
+    }
+    const evLeg = p * q - 1.0;
+    if (evLeg < -0.02) {
+      alerts.push({ danger: true, text: `🔴 Quota book negativa su ${lg.match} (EV ${(evLeg * 100).toFixed(1)}%).` });
+    }
+  }
+
+  for (const [lc, cnt] of Object.entries(leagueCounts)) {
+    if (cnt >= 3) {
+      alerts.push({ danger: false, text: `⚠️ Sovraesposizione lega: ${cnt} eventi in ${humanizeLeague(lc)}.` });
+    }
+  }
+  for (const [, cnt] of Object.entries(slotCounts)) {
+    if (cnt >= 3) {
+      alerts.push({ danger: false, text: `⚠️ Concentrazione oraria: ${cnt} gare nella stessa fascia.` });
+      break;
+    }
+  }
+
+  const compoundVigPct = Math.max(0, (1.0 - payoutRetention) * 100.0);
+
+  let bottleneck = null;
+  if (legs.length >= 2) {
+    let worstScore = Infinity;
+    for (const lg of legs) {
+      const q = getEffectiveOdds(lg);
+      const p = Math.max(0.01, Math.min(0.99, Number(lg.model_prob || 0.5)));
+      const ev = p * q - 1.0;
+      const tags = Array.isArray(lg.tags) ? lg.tags : [];
+      const riskPen = (tags.includes("KEY_INJURY") || tags.includes("TURNOVER_ALERT") ? 0.15 : 0) +
+        (String(lg.badge || "").includes("STEAM AGAINST") ? 0.25 : 0);
+      const eff = ev / Math.max(0.08, 1.0 - p) - riskPen;
+      if (eff < worstScore) {
+        worstScore = eff;
+        bottleneck = { leg: lg, ev, q, p, eff };
+      }
+    }
+  }
+
+  const comparisons = [];
+  const multiExp = stake * totalProb * totalOdds;
+  comparisons.push({
+    name: `Multipla (${legs.length})`,
+    hitProb: totalProb * 100,
+    expReturn: multiExp,
+    maxWin: stake * totalOdds,
+  });
+
+  if (legs.length >= 2) {
+    const unitStake = stake / legs.length;
+    let singlesExp = 0;
+    let singlesMax = 0;
+    let anyHitProb = 1.0;
+    for (const lg of legs) {
+      const q = getEffectiveOdds(lg);
+      const p = Math.max(0.01, Math.min(0.99, Number(lg.model_prob || 0.5)));
+      singlesExp += unitStake * p * q;
+      singlesMax += unitStake * q;
+      anyHitProb *= (1.0 - p);
+    }
+    comparisons.push({
+      name: `${legs.length} Singole`,
+      hitProb: (1.0 - anyHitProb) * 100,
+      expReturn: singlesExp,
+      maxWin: singlesMax,
+    });
+  }
+
+  if (legs.length >= 3 && legs.length <= 6) {
+    const n = legs.length;
+    const colStake = stake / n;
+    let sysExp = 0;
+    let sysMax = 0;
+    let probAtLeastNMinus1 = totalProb;
+    for (let skip = 0; skip < n; skip++) {
+      let cOdds = 1.0;
+      let cProb = 1.0;
+      let exactMissProb = 1.0;
+      for (let j = 0; j < n; j++) {
+        const q = getEffectiveOdds(legs[j]);
+        const p = Math.max(0.01, Math.min(0.99, Number(legs[j].model_prob || 0.5)));
+        if (j === skip) {
+          exactMissProb *= (1.0 - p);
+        } else {
+          cOdds *= q;
+          cProb *= p;
+          exactMissProb *= p;
+        }
+      }
+      sysExp += colStake * cProb * cOdds;
+      sysMax += colStake * cOdds;
+      probAtLeastNMinus1 += exactMissProb;
+    }
+    comparisons.push({
+      name: `Sistema ${n - 1}/${n}`,
+      hitProb: Math.min(100, probAtLeastNMinus1 * 100),
+      expReturn: sysExp,
+      maxWin: sysMax,
+    });
+  }
+
+  return {
+    totalOdds,
+    totalProb,
+    probOutOf10: totalProb * 10,
+    compoundVigPct,
+    alerts,
+    bottleneck,
+    comparisons,
+  };
+}
+
+function findWeakestLegReplacement(weakLeg) {
+  const { items } = getBuilderPoolContext();
+  const used = new Set(state.selectedLegs.map((lg) => getLegKey(lg)));
+  const weakKey = getLegKey(weakLeg);
+  const weakEv = Number(weakLeg.ev || 0);
+  const candidates = items.filter((c) => {
+    const k = getLegKey(c);
+    if (used.has(k) || k === weakKey) return false;
+    const tags = Array.isArray(c.tags) ? c.tags : [];
+    if (tags.includes("KEY_INJURY") || tags.includes("TURNOVER_ALERT")) return false;
+    if (String(c.badge || "").includes("STEAM AGAINST")) return false;
+    return Number(c.ev || 0) >= weakEv - 0.01;
+  });
+  return candidates[0] || null;
+}
+
+function replaceWeakestLeg() {
+  const analysis = analyzeSlipCopilot(state.selectedLegs, state.stakeEur);
+  if (!analysis.bottleneck) return;
+  const weak = analysis.bottleneck.leg;
+  const repl = findWeakestLegReplacement(weak);
+  if (!repl) {
+    showToast("Nessuna alternativa migliore disponibile nei filtri attuali.", true);
+    return;
+  }
+  const idx = state.selectedLegs.findIndex((lg) => getLegKey(lg) === getLegKey(weak));
+  if (idx >= 0) {
+    state.selectedLegs[idx] = repl;
+    haptic("medium");
+    showToast(`🔄 Sostituita ${weak.match} → ${repl.match}`);
+    renderBuilder();
+    renderLeagues();
+    renderTicketDock();
+  }
+}
+
+function renderCopilotPanel(analysis) {
+  const panel = document.getElementById("dockCopilotPanel");
+  const toggleBtn = document.getElementById("btnToggleCopilot");
+  if (!panel || !toggleBtn) return;
+
+  const alertCount = analysis.alerts.length;
+  toggleBtn.classList.toggle("has-alerts", alertCount > 0);
+  toggleBtn.textContent = alertCount > 0
+    ? `🧠 Co-pilota (${alertCount}⚠️)`
+    : (state.copilotOpen ? "🧠 Chiudi" : "🧠 Co-pilota");
+
+  panel.classList.toggle("hidden", !state.copilotOpen);
+  if (!state.copilotOpen) return;
+
+  const kpisHtml = `
+    <div class="copilot-kpis">
+      <div class="copilot-kpi"><small>Prob. Combinata</small><strong>${(analysis.totalProb * 100).toFixed(1)}% (~${analysis.probOutOf10.toFixed(1)}/10)</strong></div>
+      <div class="copilot-kpi"><small>Vig Accumulato</small><strong style="color:${analysis.compoundVigPct > 20 ? "var(--amber)" : "var(--accent)"}">${analysis.compoundVigPct.toFixed(1)}%</strong></div>
+      <div class="copilot-kpi"><small>Alert Rischio</small><strong style="color:${alertCount > 0 ? "var(--amber)" : "var(--green)"}">${alertCount === 0 ? "0 ✓" : alertCount}</strong></div>
+    </div>`;
+
+  const alertsHtml = analysis.alerts
+    .slice(0, 4)
+    .map((a) => `<div class="copilot-alert${a.danger ? " danger" : ""}">${escapeHtml(a.text)}</div>`)
+    .join("");
+
+  let bottleneckHtml = "";
+  if (analysis.bottleneck) {
+    const b = analysis.bottleneck;
+    const repl = findWeakestLegReplacement(b.leg);
+    bottleneckHtml = `
+      <div class="bottleneck-box">
+        <div>
+          <div style="font-weight:800;color:#ffb74d;">⚠️ Gamba Zavorra: ${escapeHtml(b.leg.match)}</div>
+          <div class="leg-meta">${escapeHtml(shortSelection(b.leg.market, b.leg.selection))} @ ${b.q.toFixed(2)} · Prob ${(b.p * 100).toFixed(0)}% · EV ${(b.ev * 100) >= 0 ? "+" : ""}${(b.ev * 100).toFixed(1)}%</div>
+        </div>
+        ${repl ? `<button type="button" class="btn-swap-weak" id="btnSwapWeakLeg">🔄 Sostituisci</button>` : ""}
+      </div>`;
+  }
+
+  const cmpHtml = analysis.comparisons.length > 1
+    ? `<table class="compare-table">
+        <thead><tr><th>Strategia</th><th>Prob. Incasso</th><th>Resa Attesa</th><th>Max Vincita</th></tr></thead>
+        <tbody>${analysis.comparisons
+          .map(
+            (c) =>
+              `<tr><td><b>${escapeHtml(c.name)}</b></td><td>${c.hitProb.toFixed(0)}%</td><td class="${c.expReturn >= state.stakeEur ? "pos" : "neg"}">${c.expReturn.toFixed(2)}€</td><td>${c.maxWin.toFixed(2)}€</td></tr>`
+          )
+          .join("")}</tbody>
+      </table>`
+    : "";
+
+  panel.innerHTML = `${kpisHtml}${alertsHtml}${bottleneckHtml}${cmpHtml}`;
+  const swapBtn = document.getElementById("btnSwapWeakLeg");
+  if (swapBtn) swapBtn.addEventListener("click", replaceWeakestLeg);
+}
+
 function renderTicketDock() {
   const dock = document.getElementById("ticketDock");
   if (!dock) return;
@@ -332,14 +681,11 @@ function renderTicketDock() {
   dock.classList.toggle("hidden", !show);
   if (!show) return;
 
-  let totalOdds = 1.0;
-  let totalProb = 1.0;
-  for (const lg of state.selectedLegs) {
-    totalOdds *= Math.max(1.01, Number(lg.odds) || 1.01);
-    totalProb *= Math.max(0.01, Number(lg.model_prob) || 0.5);
-  }
-  const evPct = (totalProb * totalOdds - 1.0) * 100;
   const stake = Math.max(0.5, Number(state.stakeEur) || 5);
+  const analysis = analyzeSlipCopilot(state.selectedLegs, stake);
+  const totalOdds = analysis.totalOdds;
+  const totalProb = analysis.totalProb;
+  const evPct = (totalProb * totalOdds - 1.0) * 100;
   const payout = stake * totalOdds;
 
   document.getElementById("dockLegsCount").textContent =
@@ -357,6 +703,8 @@ function renderTicketDock() {
   document.querySelectorAll(".stake-chip").forEach((btn) => {
     btn.classList.toggle("active", Number(btn.dataset.stake) === stake);
   });
+
+  renderCopilotPanel(analysis);
 }
 
 function computeBettingPlan() {
@@ -692,17 +1040,21 @@ function renderBuilder() {
             <span class="pick-check">${isSel ? "✓" : ""}</span>
           </div>
           <div class="pick-metrics">
-            <span class="pill accent">${escapeHtml(selLbl)} @ ${Number(activeItem.odds).toFixed(2)}</span>
+            <span class="pill accent">${escapeHtml(selLbl)} @ ${getEffectiveOdds(activeItem).toFixed(2)}</span>
             <span class="pill green">EV +${evPct}%</span>
             <span class="pill">Prob ${probPct}%</span>
-            <span class="pill">Min ${Number(activeItem.min_odds || 1).toFixed(2)}</span>
+            ${renderExtraBadgesHtml(activeItem)}
           </div>
+          ${renderBookCheckRow(activeItem)}
           ${altHtml}
           ${fairHtml}
           ${activeItem.reason ? `<div class="pick-reason">${escapeHtml(activeItem.reason)}</div>` : ""}
         </div>`;
     })
     .join("");
+
+  bindBookCheckInputs(container);
+  renderWatchlistSection();
 
   container.querySelectorAll(".alt-pill").forEach((btn) => {
     btn.addEventListener("click", (ev) => {
@@ -989,14 +1341,15 @@ function renderLeagues() {
           <div class="league-pick-box">
             <div>
               <div class="pick-metrics" style="margin-top:0;">
-                <span class="pill accent">${escapeHtml(selLbl)} @ ${Number(activePick.odds).toFixed(2)}</span>
+                <span class="pill accent">${escapeHtml(selLbl)} @ ${getEffectiveOdds(activePick).toFixed(2)}</span>
                 <span class="pill">Prob ${(Number(activePick.model_prob || 0) * 100).toFixed(0)}%</span>
                 ${evChip}
-                <span class="pill">Min ${Number(activePick.min_odds || 1).toFixed(2)}</span>
+                ${renderExtraBadgesHtml(activePick)}
               </div>
             </div>
             <button type="button" class="btn-add-leg${isSel ? " added" : ""}" data-ladd="${escapeHtml(key)}">${isSel ? "✓ In schedina" : "➕ Aggiungi"}</button>
-          </div>`;
+          </div>
+          ${renderBookCheckRow(activePick)}`;
         if (entry.realOptions.length > 1) {
           altHtml = `<div class="alt-markets-row">${entry.realOptions
             .map((a, idx) => {
@@ -1049,6 +1402,8 @@ function renderLeagues() {
     })
     .join("");
 
+  bindBookCheckInputs(listEl);
+
   listEl.querySelectorAll(".btn-add-leg").forEach((btn) => {
     btn.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -1082,8 +1437,154 @@ function renderLeagues() {
   renderTicketDock();
 }
 
+function renderWatchlistSection() {
+  const sec = document.getElementById("watchlistSection");
+  if (!sec) return;
+  const raw = (state.pool && Array.isArray(state.pool.watchlist_candidates)) ? state.pool.watchlist_candidates : [];
+  const filtered = raw.filter(
+    (c) => matchesDateWindow(c, state.daysFilter) && matchesLeagueGroup(c, state.leagueFilter)
+  );
+  if (!filtered.length || state.builderMode === "piano") {
+    sec.classList.add("hidden");
+    sec.innerHTML = "";
+    return;
+  }
+  const selectedMap = new Map(state.selectedLegs.map((lg) => [getLegKey(lg), lg]));
+  sec.classList.remove("hidden");
+  sec.innerHTML = `
+    <div class="watchlist-head">
+      <span>🟡 Watchlist · Fascia Balanced (${filtered.length})</span>
+      <span class="leg-meta">Prob ≥45% · Q ≤2.80 · Non nel bot</span>
+    </div>
+    <div class="cards-stack">${filtered
+      .slice(0, 8)
+      .map((item) => {
+        const key = getLegKey(item);
+        const isSel = selectedMap.has(key);
+        const selLbl = shortSelection(item.market, item.selection);
+        const evPct = (Number(item.ev || 0) * 100).toFixed(1);
+        return `
+          <div class="pick-card${isSel ? " selected" : ""}" data-wkey="${escapeHtml(key)}">
+            <div class="pick-head">
+              <span>${escapeHtml(humanizeLeague(item.league))} · ${escapeHtml(formatDateIt(item.match_date, item.kickoff_time))}</span>
+              <span class="pill amber">🟡 WATCHLIST</span>
+            </div>
+            <div class="pick-match"><span>${escapeHtml(item.match)}</span><span class="pick-check">${isSel ? "✓" : ""}</span></div>
+            <div class="pick-metrics">
+              <span class="pill accent">${escapeHtml(selLbl)} @ ${getEffectiveOdds(item).toFixed(2)}</span>
+              <span class="pill green">EV +${evPct}%</span>
+              <span class="pill">Prob ${(Number(item.model_prob || 0) * 100).toFixed(0)}%</span>
+              ${renderExtraBadgesHtml(item)}
+            </div>
+            ${renderBookCheckRow(item)}
+          </div>`;
+      })
+      .join("")}</div>`;
+  bindBookCheckInputs(sec);
+  sec.querySelectorAll("[data-wkey]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const found = filtered.find((c) => getLegKey(c) === el.dataset.wkey);
+      if (found) toggleLegSelection(found);
+    });
+  });
+}
+
+function computePersonalEdgeProfile(slips) {
+  const closed = (slips || []).filter((s) => ["WON", "LOST"].includes(String(s.status || "").toUpperCase()));
+  const byLegs = {};
+  const byLeague = {};
+  const byMarket = {};
+
+  const addRow = (bucket, label, won, stake, pnl) => {
+    if (!bucket[label]) bucket[label] = { label, total: 0, won: 0, staked: 0, pnl: 0 };
+    bucket[label].total += 1;
+    if (won) bucket[label].won += 1;
+    bucket[label].staked += stake;
+    bucket[label].pnl += pnl;
+  };
+
+  for (const s of closed) {
+    const won = String(s.status).toUpperCase() === "WON";
+    const stake = Number(s.stake_eur || 0);
+    const pnl = Number(s.pnl_eur || 0);
+    const legs = Array.isArray(s.legs) ? s.legs : [];
+    const n = legs.length;
+    const legGroup = n <= 1 ? "Singole (1)" : n <= 3 ? "Multiple 2-3" : "Multiple 4+";
+    addRow(byLegs, legGroup, won, stake, pnl);
+
+    const unitStake = n > 0 ? stake / n : stake;
+    for (const lg of legs) {
+      const lSt = String(lg.status || "").toUpperCase();
+      if (lSt !== "WON" && lSt !== "LOST") continue;
+      const lWon = lSt === "WON";
+      const lPnl = lWon ? unitStake * (Number(lg.odds || 1) - 1) : -unitStake;
+      addRow(byLeague, humanizeLeague(lg.league_code || lg.league || "ALTRO"), lWon, unitStake, lPnl);
+      addRow(byMarket, String(lg.market || "ALTRO").toUpperCase(), lWon, unitStake, lPnl);
+    }
+  }
+
+  const finalize = (obj) =>
+    Object.values(obj)
+      .map((r) => ({
+        ...r,
+        wr: r.total > 0 ? (r.won / r.total) * 100 : 0,
+        roi: r.staked > 0 ? (r.pnl / r.staked) * 100 : 0,
+      }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 6);
+
+  return {
+    closedCount: closed.length,
+    legs: finalize(byLegs),
+    league: finalize(byLeague),
+    market: finalize(byMarket),
+  };
+}
+
+function renderPersonalEdgeProfile(slips) {
+  const box = document.getElementById("personalEdgeBox");
+  if (!box) return;
+  const prof = computePersonalEdgeProfile(slips);
+  if (!state.initData || prof.closedCount === 0) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  const rows = prof[state.edgeDim] || prof.legs;
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div class="edge-profile-card">
+      <div class="card-title" style="margin-bottom:4px;">🧭 Personal Edge Profile (${prof.closedCount} chiuse)</div>
+      <div class="edge-tabs">
+        <button type="button" class="edge-tab-btn${state.edgeDim === "legs" ? " active" : ""}" data-edim="legs">Per Gambe</button>
+        <button type="button" class="edge-tab-btn${state.edgeDim === "league" ? " active" : ""}" data-edim="league">Per Lega</button>
+        <button type="button" class="edge-tab-btn${state.edgeDim === "market" ? " active" : ""}" data-edim="market">Per Mercato</button>
+      </div>
+      ${
+        rows.length
+          ? rows
+              .map(
+                (r) => `
+          <div class="prof-row">
+            <div><strong>${escapeHtml(r.label)}</strong><div class="leg-meta">${r.total} ev · ${r.won}✅ · WR ${r.wr.toFixed(0)}%</div></div>
+            <div style="text-align:right"><strong class="${r.pnl >= 0 ? "pos" : "neg"}">${r.pnl >= 0 ? "+" : ""}${r.pnl.toFixed(2)}€</strong><div class="leg-meta">ROI ${r.roi >= 0 ? "+" : ""}${r.roi.toFixed(1)}%</div></div>
+          </div>`
+              )
+              .join("")
+          : `<div class="leg-meta">Dati insufficienti per questa vista.</div>`
+      }
+    </div>`;
+  box.querySelectorAll("[data-edim]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.edgeDim = btn.dataset.edim;
+      renderPersonalEdgeProfile(slips);
+    });
+  });
+}
+
 function renderSlips() {
   const bSlips = state.bootstrap?.slips || [];
+  renderPersonalEdgeProfile(bSlips);
   const openSlips = bSlips.filter((s) => String(s.status).toUpperCase() === "OPEN");
   const closedSlips = bSlips.filter((s) => String(s.status).toUpperCase() !== "OPEN");
 
@@ -1432,7 +1933,10 @@ async function saveCurrentSlip() {
         mode: "builder",
         profileName,
         stakeEur: state.stakeEur,
-        legs: state.selectedLegs,
+        legs: state.selectedLegs.map((lg) => ({
+          ...lg,
+          odds: getEffectiveOdds(lg),
+        })),
       }),
     });
     haptic("medium");
@@ -1600,6 +2104,15 @@ function bindEvents() {
       renderSlips();
     });
   });
+
+  const copilotBtn = document.getElementById("btnToggleCopilot");
+  if (copilotBtn) {
+    copilotBtn.addEventListener("click", () => {
+      state.copilotOpen = !state.copilotOpen;
+      haptic("light");
+      renderTicketDock();
+    });
+  }
 
   document.querySelectorAll(".stake-chip").forEach((btn) => {
     btn.addEventListener("click", () => {

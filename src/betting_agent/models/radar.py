@@ -145,11 +145,14 @@ def compute_value_and_trap_radar(
             continue
 
         sh, sd, sa = m.get("sharp_home"), m.get("sharp_draw"), m.get("sharp_away")
-        sharp_edge_pct: float | None = None
-        if c.market == "1X2" and sh and sd and sa and sh > 1.0 and sd > 1.0 and sa > 1.0:
+        sharp_edge_pct: float | None = c.sharp_edge_pct
+        sharp_fair_odds: float | None = c.sharp_fair_odds
+        if sharp_edge_pct is None and c.market == "1X2" and sh and sd and sa and sh > 1.0 and sd > 1.0 and sa > 1.0:
             fair = devig([float(sh), float(sd), float(sa)], method="shin")
             p_sharp = {"HOME": fair[0], "DRAW": fair[1], "AWAY": fair[2]}.get(c.selection, 0.0)
-            sharp_edge_pct = round(compute_ev(p_sharp, c.odds) * 100.0, 2)
+            if p_sharp > 0.02:
+                sharp_fair_odds = round(1.0 / p_sharp, 2)
+                sharp_edge_pct = round(compute_ev(p_sharp, c.odds) * 100.0, 2)
 
         if (sharp_edge_pct is not None and sharp_edge_pct >= 1.5) or c.ev >= 0.06:
             seen_sharp_matches.add(m_key)
@@ -161,8 +164,10 @@ def compute_value_and_trap_radar(
                     "match": f"{c.home_team} - {c.away_team}",
                     "selection": f"{c.market} {c.selection}",
                     "odds": c.odds,
+                    "sharp_fair_odds": sharp_fair_odds,
                     "ev_pct": round(c.ev * 100.0, 1),
                     "sharp_edge_pct": sharp_edge_pct,
+                    "market_vig_pct": c.market_vig_pct,
                 }
             )
         if len(sharp_signals) >= 5:

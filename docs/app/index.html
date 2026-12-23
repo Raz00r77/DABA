@@ -153,6 +153,7 @@
         </div>
 
         <div id="builderList" class="cards-stack"></div>
+        <div id="watchlistSection" class="watchlist-section hidden"></div>
       </section>
 
       <!-- TAB 2: ESPLORA CAMPIONATI -->
@@ -188,6 +189,7 @@
           <button class="seg-btn active" data-sttab="open" id="btnSlipTabOpen" type="button">🟢 Aperte (0)</button>
           <button class="seg-btn" data-sttab="closed" id="btnSlipTabClosed" type="button">🏁 Chiuse (0)</button>
         </div>
+        <div id="personalEdgeBox" class="hidden"></div>
         <div id="slipsList" class="cards-stack"></div>
       </section>
 
@@ -216,10 +218,12 @@
 
     <!-- STICKY TICKET DOCK (visible in Builder when >= 1 leg selected) -->
     <div class="ticket-dock hidden" id="ticketDock">
+      <div id="dockCopilotPanel" class="copilot-panel hidden"></div>
       <div class="dock-top">
-        <div>
+        <div class="dock-top-left">
           <span class="dock-count" id="dockLegsCount">0 eventi</span>
           <span class="dock-ev" id="dockEvBadge">EV +0.0%</span>
+          <button type="button" class="copilot-toggle-btn" id="btnToggleCopilot">🧠 Co-pilota</button>
         </div>
         <div class="dock-odds">
           Quota: <strong id="dockTotalOdds">1.00</strong>

@@ -29,7 +29,13 @@ from betting_agent.ingestion.rss_news import fetch_team_news_snippets
 from betting_agent.ingestion.team_names import normalize_team_name
 from betting_agent.ingestion.understat import fetch_understat_season_bundle
 from betting_agent.ingestion.weather import fetch_stadium_weather
-from betting_agent.models.predictor import MatchPredictor, apply_contextual_matchup, apply_market_shrinkage
+from betting_agent.models.devig import compute_ev, min_acceptable_odds
+from betting_agent.models.predictor import (
+    MatchPredictor,
+    apply_contextual_matchup,
+    apply_key_absence_delta,
+    apply_market_shrinkage,
+)
 from betting_agent.models.props_model import (
     build_referee_profiles,
     build_team_department_metrics,
@@ -309,6 +315,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     all_prop_signals: list[dict] = []
     match_dossiers: dict[str, dict] = {}
     predictions_to_save: list[tuple[int, Any]] = []
+    preds_by_match_id: dict[int, Any] = {}
     scheduled_by_id = {int(m["id"]): m for m in scheduled}
     scheduled_ids = list(scheduled_by_id.keys())
 
@@ -396,11 +403,14 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
                     f"[SHADOW RESIDUAL_ML] {m['home_team']} vs {m['away_team']}: "
                     f"delta=({dh:+.4f}, {dd:+.4f}, {da:+.4f}) [not applied]"
                 )
+        lg_ovr = cfg.league_overrides.get(str(m.get("league_code", "")), {})
+        shrink_w = float(lg_ovr.get("market_shrinkage_weight", cfg.model.market_shrinkage_weight))
         pred = apply_market_shrinkage(
             raw_pred,
             m,
-            market_weight=cfg.model.market_shrinkage_weight,
+            market_weight=shrink_w,
         )
+        preds_by_match_id[m_id] = pred
         predictions_to_save.append((m_id, pred))
 
         extracted = extract_candidates(m, pred, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
@@ -582,6 +592,52 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
     leg_reasons = {k: v["reason"] for k, v in insights.items()}
     tags_map = {k: v["tags"] for k, v in insights.items()}
 
+    # Apply regularized key-absence xG delta (±0.20 cap) ONLY on confirmed KEY_INJURY / TURNOVER_ALERT
+    xg_adjustments: dict[str, dict[str, Any]] = {}
+    tags_by_mid: dict[int, set[str]] = {}
+    reason_by_mid: dict[int, str] = {}
+    for k_str, t_list in tags_map.items():
+        if not t_list:
+            continue
+        try:
+            mid_k = int(str(k_str).split(":", 1)[0])
+        except ValueError:
+            continue
+        tags_by_mid.setdefault(mid_k, set()).update(t_list)
+        if mid_k not in reason_by_mid and leg_reasons.get(k_str):
+            reason_by_mid[mid_k] = leg_reasons[k_str]
+
+    for mid_k, m_tags in tags_by_mid.items():
+        if not ({"KEY_INJURY", "TURNOVER_ALERT"} & m_tags):
+            continue
+        base_pred = preds_by_match_id.get(mid_k)
+        if base_pred is None:
+            continue
+        r_hint = reason_by_mid.get(mid_k, "")
+        r_low = r_hint.lower()
+        h_aff = base_pred.home_team.lower() in r_low
+        a_aff = base_pred.away_team.lower() in r_low
+        adj_pred, adj_meta = apply_key_absence_delta(
+            base_pred,
+            m_tags,
+            home_affected=h_aff,
+            away_affected=a_aff,
+            reason_hint=r_hint,
+            max_xg_delta=0.20,
+        )
+        if adj_meta:
+            xg_adjustments[str(mid_k)] = adj_meta
+            for c in filtered_candidates:
+                if c.match_id == mid_k:
+                    new_p = adj_pred.get_market_prob(c.market, c.selection)
+                    if new_p > 0.0:
+                        c.model_prob = round(new_p, 4)
+                        c.ev = round(compute_ev(new_p, c.odds), 4)
+                        c.min_odds = min_acceptable_odds(new_p, ev_buffer=cfg.value_filter.min_ev_min_odds_buffer)
+                        c.expected_home_goals = adj_pred.expected_home_goals
+                        c.expected_away_goals = adj_pred.expected_away_goals
+                        c.uncertainty = adj_pred.uncertainty
+
     # Save pre-computed weekly pool for zero-API-cost Telegram group bot queries
     # Include matches starting >= 1 hour from now and within max_days_ahead (e.g. 10 days)
     now_utc = datetime.now(timezone.utc)
@@ -601,6 +657,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         max_match_date=max_date_str if env.the_odds_api_key else None,
         min_kickoff_iso=min_kickoff_iso if env.the_odds_api_key else None,
         kickoff_times=kickoff_by_match_id,
+        xg_adjustments=xg_adjustments,
     )
     pool_path = save_weekly_pool(weekly_payload, output_dir="docs")
     rag_payload = build_rag_context(finished, scheduled)

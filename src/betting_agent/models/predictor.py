@@ -858,3 +858,107 @@ def apply_market_shrinkage(
         prob_sum_goals_2_3=grid.get("prob_sum_goals_2_3", 0.0),
         prob_sum_goals_4_plus=grid.get("prob_sum_goals_4_plus", 0.0),
     )
+
+
+def apply_key_absence_delta(
+    pred: MatchPrediction,
+    operational_tags: list[str] | set[str] | tuple[str, ...],
+    home_affected: bool = False,
+    away_affected: bool = False,
+    reason_hint: str = "",
+    max_xg_delta: float = 0.20,
+) -> tuple[MatchPrediction, dict[str, Any] | None]:
+    """Apply a regularized, bounded (±0.20 xG) delta ONLY on confirmed KEY_INJURY / TURNOVER_ALERT.
+
+    Avoids per-player overfitting while preserving full 9x9 bivariate matrix coherence.
+    """
+    tags = {str(t).upper() for t in (operational_tags or [])}
+    active_tags = [t for t in ("KEY_INJURY", "TURNOVER_ALERT") if t in tags]
+    if not active_tags:
+        return pred, None
+
+    cap = max(0.05, min(0.20, float(max_xg_delta)))
+    raw_pen = (0.14 if "KEY_INJURY" in tags else 0.0) + (0.10 if "TURNOVER_ALERT" in tags else 0.0)
+    pen = round(min(cap, raw_pen), 3)
+
+    if home_affected and not away_affected:
+        delta_h, delta_a = -pen, 0.0
+    elif away_affected and not home_affected:
+        delta_h, delta_a = 0.0, -pen
+    elif home_affected and away_affected:
+        half_p = round(min(cap, pen * 0.65), 3)
+        delta_h, delta_a = -half_p, -half_p
+    else:
+        # Unspecified side: apply a symmetric, mild regularized dampening (capped)
+        mild = round(min(cap, pen * 0.50), 3)
+        delta_h, delta_a = -mild, -mild
+
+    new_h = round(max(0.20, pred.expected_home_goals + delta_h), 4)
+    new_a = round(max(0.20, pred.expected_away_goals + delta_a), 4)
+    actual_dh = round(new_h - pred.expected_home_goals, 3)
+    actual_da = round(new_a - pred.expected_away_goals, 3)
+
+    grid = compute_bivariate_markets(new_h, new_a, rho=-0.08, max_goals=8)
+    p_h = float(grid["prob_home"])
+    p_d = float(grid["prob_draw"])
+    p_a = float(grid["prob_away"])
+    tot = max(1e-9, p_h + p_d + p_a)
+    p_h, p_d, p_a = p_h / tot, p_d / tot, p_a / tot
+    non_draw = max(1e-9, p_h + p_a)
+    new_unc = round(min(0.25, pred.uncertainty + 0.03), 5)
+
+    adj_pred = MatchPrediction(
+        home_team=pred.home_team,
+        away_team=pred.away_team,
+        expected_home_goals=new_h,
+        expected_away_goals=new_a,
+        prob_home=round(p_h, 5),
+        prob_draw=round(p_d, 5),
+        prob_away=round(p_a, 5),
+        prob_1x=round(p_h + p_d, 5),
+        prob_x2=round(p_d + p_a, 5),
+        prob_12=round(p_h + p_a, 5),
+        prob_over15=grid["prob_over15"],
+        prob_over25=grid["prob_over25"],
+        prob_under25=grid["prob_under25"],
+        prob_under35=grid["prob_under35"],
+        prob_btts_yes=grid["prob_btts_yes"],
+        prob_btts_no=grid["prob_btts_no"],
+        prob_dnb_home=round(p_h / non_draw, 5),
+        prob_dnb_away=round(p_a / non_draw, 5),
+        prob_ah_home_m025=round(p_h + 0.5 * p_d, 5),
+        prob_ah_away_p05=round(p_a + p_d, 5),
+        prob_multigol_1_3=grid["prob_multigol_1_3"],
+        prob_multigol_2_4=grid["prob_multigol_2_4"],
+        prob_combo_1x_u35=grid["prob_combo_1x_u35"],
+        prob_combo_1_o15=grid["prob_combo_1_o15"],
+        uncertainty=new_unc,
+        prob_under15=grid["prob_under15"],
+        prob_over35=grid["prob_over35"],
+        prob_multigol_1_4=grid["prob_multigol_1_4"],
+        prob_multigol_1_5=grid["prob_multigol_1_5"],
+        prob_multigol_2_3=grid["prob_multigol_2_3"],
+        prob_multigol_2_5=grid["prob_multigol_2_5"],
+        prob_combo_x2_u35=grid["prob_combo_x2_u35"],
+        prob_combo_1x_o15=grid["prob_combo_1x_o15"],
+        prob_combo_x2_o15=grid["prob_combo_x2_o15"],
+        prob_combo_2_o15=grid["prob_combo_2_o15"],
+        prob_home_mg_1_2=grid.get("prob_home_mg_1_2", 0.0),
+        prob_home_mg_1_3=grid.get("prob_home_mg_1_3", 0.0),
+        prob_home_mg_2_3=grid.get("prob_home_mg_2_3", 0.0),
+        prob_away_mg_1_2=grid.get("prob_away_mg_1_2", 0.0),
+        prob_away_mg_1_3=grid.get("prob_away_mg_1_3", 0.0),
+        prob_away_mg_0_1=grid.get("prob_away_mg_0_1", 0.0),
+        prob_sum_goals_0_1=grid.get("prob_sum_goals_0_1", 0.0),
+        prob_sum_goals_2_3=grid.get("prob_sum_goals_2_3", 0.0),
+        prob_sum_goals_4_plus=grid.get("prob_sum_goals_4_plus", 0.0),
+    )
+
+    reason_txt = reason_hint.strip() if reason_hint else f"{'+'.join(active_tags)}: delta xG regolarizzato ({actual_dh:+.2f} / {actual_da:+.2f})"
+    meta = {
+        "delta_home": actual_dh,
+        "delta_away": actual_da,
+        "tags": active_tags,
+        "reason": reason_txt,
+    }
+    return adj_pred, meta

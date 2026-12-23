@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from betting_agent.config import StrategyConfig
-from betting_agent.models.devig import compute_ev, min_acceptable_odds
+from betting_agent.models.devig import compute_ev, devig, min_acceptable_odds
 from betting_agent.models.dixon_coles import compute_bivariate_markets
 from betting_agent.models.predictor import MatchPrediction
 from betting_agent.strategy.kelly import fractional_kelly_stake
@@ -30,6 +30,9 @@ class BetCandidate:
     expected_away_goals: float
     uncertainty: float = 0.0
     kickoff_time: str = ""
+    sharp_fair_odds: float | None = None
+    sharp_edge_pct: float | None = None
+    market_vig_pct: float | None = None
 
 
 @dataclass
@@ -141,6 +144,20 @@ def extract_candidates(
             if 1.10 <= proxy_odds <= 5.50:
                 market_odds.append((d_mkt, d_sel, proxy_odds))
 
+    # Compute market vig (overround %) and Pinnacle sharp fair probabilities (Shin devig)
+    vig_1x2: float | None = None
+    if oh and od and oa and float(oh) > 1.0 and float(od) > 1.0 and float(oa) > 1.0:
+        vig_1x2 = round(((1.0 / float(oh)) + (1.0 / float(od)) + (1.0 / float(oa)) - 1.0) * 100.0, 2)
+    vig_ou25: float | None = None
+    if oo25 and ou25 and float(oo25) > 1.0 and float(ou25) > 1.0:
+        vig_ou25 = round(((1.0 / float(oo25)) + (1.0 / float(ou25)) - 1.0) * 100.0, 2)
+
+    sharp_1x2: tuple[float, float, float] | None = None
+    sh, sd, sa = match_row.get("sharp_home"), match_row.get("sharp_draw"), match_row.get("sharp_away")
+    if sh and sd and sa and float(sh) > 1.0 and float(sd) > 1.0 and float(sa) > 1.0:
+        fair_s = devig([float(sh), float(sd), float(sa)], method="shin")
+        sharp_1x2 = (fair_s[0], fair_s[1], fair_s[2])
+
     for market, sel, odds_val in market_odds:
         if not odds_val or float(odds_val) <= 1.05:
             continue
@@ -149,6 +166,38 @@ def extract_candidates(
         if p_mod <= 0.0:
             continue
         ev = compute_ev(p_mod, odds_f)
+
+        # Top-down sharp fair odds & edge vs Pinnacle
+        sharp_fair_odds: float | None = None
+        sharp_edge_pct: float | None = None
+        if sharp_1x2 is not None:
+            p_sharp = 0.0
+            if market == "1X2":
+                p_sharp = {"HOME": sharp_1x2[0], "DRAW": sharp_1x2[1], "AWAY": sharp_1x2[2]}.get(sel, 0.0)
+            elif market == "DOUBLE_CHANCE":
+                p_sharp = {
+                    "1X": sharp_1x2[0] + sharp_1x2[1],
+                    "X2": sharp_1x2[1] + sharp_1x2[2],
+                    "12": sharp_1x2[0] + sharp_1x2[2],
+                }.get(sel, 0.0)
+            elif market == "DNB" and (sharp_1x2[0] + sharp_1x2[2]) > 0:
+                nd = sharp_1x2[0] + sharp_1x2[2]
+                p_sharp = {"HOME": sharp_1x2[0] / nd, "AWAY": sharp_1x2[2] / nd}.get(sel, 0.0)
+            if p_sharp > 0.02:
+                sharp_fair_odds = round(1.0 / p_sharp, 2)
+                sharp_edge_pct = round(compute_ev(p_sharp, odds_f) * 100.0, 2)
+
+        # Market overround (vig %)
+        mkt_vig: float | None = None
+        if market == "1X2":
+            mkt_vig = vig_1x2
+        elif market == "TOTALS" and sel in ("OVER_2.5", "UNDER_2.5"):
+            mkt_vig = vig_ou25
+        elif market in ("DOUBLE_CHANCE", "DNB"):
+            mkt_vig = 7.0
+        elif market in ("TOTALS", "BTTS", "MULTIGOL", "COMBO"):
+            mkt_vig = 9.5
+
         candidates.append(
             BetCandidate(
                 match_id=int(match_row["id"]),
@@ -165,6 +214,9 @@ def extract_candidates(
                 expected_home_goals=pred.expected_home_goals,
                 expected_away_goals=pred.expected_away_goals,
                 uncertainty=pred.uncertainty,
+                sharp_fair_odds=sharp_fair_odds,
+                sharp_edge_pct=sharp_edge_pct,
+                market_vig_pct=mkt_vig,
             )
         )
     return candidates
@@ -195,18 +247,25 @@ def build_portfolio(
     vf = cfg.value_filter
 
     def _effective_ev_threshold(c: BetCandidate) -> float:
-        base_ev = vf.min_ev_single
+        ovr = cfg.league_overrides.get(c.league_code, {})
+        base_ev = float(ovr.get("min_ev_single", vf.min_ev_single))
         if meta_allocator is not None:
             adj = meta_allocator.get_adjustment(c.league_code, c.market)
             base_ev += adj.ev_delta
         return base_ev
 
-    single_pool = [
-        c for c in all_candidates
-        if _effective_ev_threshold(c) <= c.ev <= vf.max_ev_single
-        and vf.min_odds_single <= c.odds <= vf.max_odds_single
-        and c.model_prob >= vf.min_model_prob_single
-    ]
+    def _passes_single_filters(c: BetCandidate) -> bool:
+        ovr = cfg.league_overrides.get(c.league_code, {})
+        max_ev_lg = float(ovr.get("max_ev_single", vf.max_ev_single))
+        max_odds_lg = float(ovr.get("max_odds_single", vf.max_odds_single))
+        min_prob_lg = float(ovr.get("min_model_prob_single", vf.min_model_prob_single))
+        return (
+            _effective_ev_threshold(c) <= c.ev <= max_ev_lg
+            and vf.min_odds_single <= c.odds <= max_odds_lg
+            and c.model_prob >= min_prob_lg
+        )
+
+    single_pool = [c for c in all_candidates if _passes_single_filters(c)]
     single_pool.sort(key=lambda c: c.ev, reverse=True)
 
     for c in single_pool:

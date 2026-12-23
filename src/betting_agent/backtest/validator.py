@@ -105,6 +105,10 @@ def run_real_data_validation(
         def_hl = float(ovr.get("defense_half_life_days", cfg.model.defense_half_life_days))
         xg_w = float(ovr.get("xg_blend_weight", cfg.model.xg_blend_weight))
         min_ev = float(ovr.get("min_ev_single", cfg.value_filter.min_ev_single))
+        max_ev_lg = float(ovr.get("max_ev_single", cfg.value_filter.max_ev_single))
+        max_odds_lg = float(ovr.get("max_odds_single", cfg.value_filter.max_odds_single))
+        min_prob_lg = float(ovr.get("min_model_prob_single", cfg.value_filter.min_model_prob_single))
+        shrink_lg = float(ovr.get("market_shrinkage_weight", cfg.model.market_shrinkage_weight))
 
         mkt_base = compute_market_baseline(lg_matches, league_code=lg, warmup_matches=warmup_matches)
         bt_v1 = run_walk_forward_backtest(
@@ -128,10 +132,10 @@ def run_real_data_validation(
             warmup_matches=warmup_matches,
             retrain_every=retrain_every,
             min_ev=min_ev,
-            max_ev=cfg.value_filter.max_ev_single,
+            max_ev=max_ev_lg,
             min_odds=cfg.value_filter.min_odds_single,
-            max_odds=cfg.value_filter.max_odds_single,
-            min_model_prob=cfg.value_filter.min_model_prob_single,
+            max_odds=max_odds_lg,
+            min_model_prob=min_prob_lg,
             kelly_fraction=cfg.portfolio.kelly_fraction,
             max_stake_pct=cfg.portfolio.max_stake_single_pct,
             half_life_days=half_life,
@@ -139,7 +143,7 @@ def run_real_data_validation(
             defense_half_life_days=def_hl,
             xg_blend_weight=xg_w,
             enable_temperature_calibration=cfg.model.enable_temperature_calibration,
-            market_shrinkage_weight=cfg.model.market_shrinkage_weight,
+            market_shrinkage_weight=shrink_lg,
             uncertainty_penalty_z=cfg.model.uncertainty_penalty_z,
             enable_residual_ml=False,
         )
@@ -150,10 +154,10 @@ def run_real_data_validation(
             warmup_matches=warmup_matches,
             retrain_every=retrain_every,
             min_ev=min_ev,
-            max_ev=cfg.value_filter.max_ev_single,
+            max_ev=max_ev_lg,
             min_odds=cfg.value_filter.min_odds_single,
-            max_odds=cfg.value_filter.max_odds_single,
-            min_model_prob=cfg.value_filter.min_model_prob_single,
+            max_odds=max_odds_lg,
+            min_model_prob=min_prob_lg,
             kelly_fraction=cfg.portfolio.kelly_fraction,
             max_stake_pct=cfg.portfolio.max_stake_single_pct,
             half_life_days=half_life,
@@ -161,7 +165,7 @@ def run_real_data_validation(
             defense_half_life_days=def_hl,
             xg_blend_weight=xg_w,
             enable_temperature_calibration=cfg.model.enable_temperature_calibration,
-            market_shrinkage_weight=cfg.model.market_shrinkage_weight,
+            market_shrinkage_weight=shrink_lg,
             uncertainty_penalty_z=cfg.model.uncertainty_penalty_z,
             enable_residual_ml=False,
             enable_graph_tensor=True,

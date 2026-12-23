@@ -1303,3 +1303,231 @@ body {
   border: 1px solid rgba(148, 163, 184, 0.28);
   color: #cbd5e1;
 }
+
+/* ── DABA v4: BOOKMAKER CHECK, ANTI-TRAP COPILOT, PERSONAL EDGE & WATCHLIST ─ */
+.book-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(5, 11, 24, 0.72);
+  border: 1px solid rgba(0, 140, 255, 0.2);
+  font-size: 0.74rem;
+}
+
+.book-check-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.book-odds-input {
+  width: 64px;
+  background: var(--bg);
+  border: 1px solid rgba(0, 229, 255, 0.32);
+  color: #ffffff;
+  border-radius: 7px;
+  padding: 4px 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: right;
+  outline: none;
+}
+
+.book-odds-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.18);
+}
+
+.book-semaforo {
+  font-weight: 700;
+  font-size: 0.73rem;
+  text-align: right;
+  line-height: 1.25;
+}
+
+.book-semaforo.go { color: var(--green); }
+.book-semaforo.warn { color: var(--amber); }
+.book-semaforo.stop { color: var(--red); }
+
+.dock-top-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.copilot-toggle-btn {
+  background: rgba(0, 229, 255, 0.12);
+  border: 1px solid rgba(0, 229, 255, 0.38);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.copilot-toggle-btn.has-alerts {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(255, 193, 7, 0.14);
+}
+
+.copilot-panel {
+  max-height: 46vh;
+  overflow-y: auto;
+  margin-bottom: 9px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(5, 10, 22, 0.96);
+  border: 1px solid rgba(0, 229, 255, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.copilot-panel.hidden {
+  display: none;
+}
+
+.copilot-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.copilot-kpi {
+  background: rgba(12, 22, 46, 0.85);
+  border: 1px solid rgba(0, 140, 255, 0.18);
+  border-radius: 8px;
+  padding: 6px;
+  text-align: center;
+}
+
+.copilot-kpi small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.65rem;
+}
+
+.copilot-kpi strong {
+  color: #ffffff;
+  font-size: 0.8rem;
+}
+
+.copilot-alert {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 193, 7, 0.1);
+  border: 1px solid rgba(255, 193, 7, 0.35);
+  color: #ffd56b;
+  font-size: 0.73rem;
+  line-height: 1.35;
+}
+
+.copilot-alert.danger {
+  background: rgba(255, 59, 92, 0.12);
+  border-color: rgba(255, 59, 92, 0.42);
+  color: #ff8fa3;
+}
+
+.bottleneck-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(255, 115, 0, 0.1);
+  border: 1px solid rgba(255, 145, 0, 0.38);
+}
+
+.btn-swap-weak {
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #0066ff, #00e5ff);
+  color: #030916;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 0.71rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.72rem;
+}
+
+.compare-table th,
+.compare-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(0, 140, 255, 0.14);
+  text-align: left;
+}
+
+.compare-table th {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.edge-profile-card {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(10, 20, 42, 0.92), rgba(6, 12, 26, 0.96));
+  border: 1px solid rgba(0, 229, 255, 0.25);
+}
+
+.edge-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.edge-tab-btn {
+  flex: 1;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 5px 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.edge-tab-btn.active {
+  border-color: var(--accent);
+  color: #ffffff;
+  background: rgba(0, 229, 255, 0.16);
+}
+
+.watchlist-section {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(255, 193, 7, 0.38);
+}
+
+.watchlist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--amber);
+}
+
+.xg-adj-pill {
+  background: rgba(255, 115, 0, 0.16);
+  border: 1px solid rgba(255, 145, 0, 0.45);
+  color: #ffb74d;
+}

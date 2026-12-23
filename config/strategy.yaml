@@ -88,13 +88,21 @@ league_overrides:
     attack_half_life_days: 130.0
     defense_half_life_days: 210.0
     xg_blend_weight: 0.55
-    min_ev_single: 0.040
+    min_ev_single: 0.045
+    max_ev_single: 0.10
+    max_odds_single: 2.15
+    min_model_prob_single: 0.55
+    market_shrinkage_weight: 0.60
   E0:
     half_life_days: 180.0
     attack_half_life_days: 150.0
     defense_half_life_days: 240.0
     xg_blend_weight: 0.70
-    min_ev_single: 0.035
+    min_ev_single: 0.045
+    max_ev_single: 0.10
+    max_odds_single: 2.15
+    min_model_prob_single: 0.55
+    market_shrinkage_weight: 0.60
   D1:
     half_life_days: 150.0
     attack_half_life_days: 135.0
@@ -106,7 +114,11 @@ league_overrides:
     attack_half_life_days: 155.0
     defense_half_life_days: 245.0
     xg_blend_weight: 0.70
-    min_ev_single: 0.035
+    min_ev_single: 0.040
+    max_ev_single: 0.11
+    max_odds_single: 2.30
+    min_model_prob_single: 0.52
+    market_shrinkage_weight: 0.55
   F1:
     half_life_days: 165.0
     attack_half_life_days: 145.0

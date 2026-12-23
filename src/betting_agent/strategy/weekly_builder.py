@@ -42,20 +42,32 @@ def _tag_score_adjustment(leg: BetCandidate, tags: list[str]) -> float:
     return adj
 
 
+def _vig_tier(vig_pct: float | None) -> str | None:
+    if vig_pct is None:
+        return None
+    if vig_pct <= 5.5:
+        return "LOW"
+    if vig_pct <= 8.0:
+        return "MED"
+    return "HIGH"
+
+
 def _leg_dict(
     leg: BetCandidate,
     reasons: dict[str, str],
     badges: dict[str, str],
     tags_map: dict[str, list[str]],
+    xg_adjustments: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     key = _candidate_key(leg)
     badge = badges.get(str(leg.match_id), "")
     tags = tags_map.get(key, [])
+    xg_adj = (xg_adjustments or {}).get(str(leg.match_id))
     reason = reasons.get(
         key,
         f"xG {leg.expected_home_goals:.1f}-{leg.expected_away_goals:.1f}, prob {leg.model_prob*100:.0f}% (EV {leg.ev*100:+.1f}%)",
     )
-    return {
+    out = {
         "match_id": leg.match_id,
         "league": leg.league_code,
         "match_date": leg.match_date,
@@ -67,11 +79,18 @@ def _leg_dict(
         "min_odds": leg.min_odds,
         "model_prob": leg.model_prob,
         "ev": leg.ev,
+        "sharp_fair_odds": leg.sharp_fair_odds,
+        "sharp_edge_pct": leg.sharp_edge_pct,
+        "market_vig_pct": leg.market_vig_pct,
+        "vig_tier": _vig_tier(leg.market_vig_pct),
         "xg": f"{leg.expected_home_goals:.2f}-{leg.expected_away_goals:.2f}",
         "badge": badge,
         "tags": tags,
         "reason": reason,
     }
+    if xg_adj:
+        out["xg_adjustment"] = xg_adj
+    return out
 
 
 def _build_slip_from_pool(
@@ -186,6 +205,7 @@ def build_weekly_pool_payload(
     max_match_date: str | None = None,
     min_kickoff_iso: str | None = None,
     kickoff_times: dict[int, str] | None = None,
+    xg_adjustments: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build complete weekly JSON payload consumed by Telegram bot webhook at 0 API cost."""
     reasons = reasons or {}
@@ -195,6 +215,7 @@ def build_weekly_pool_payload(
     props_signals = props_signals or []
     match_dossiers = match_dossiers or {}
     kickoff_times = kickoff_times or {}
+    xg_adjustments = xg_adjustments or {}
 
     for c in candidates:
         if not c.kickoff_time and int(c.match_id) in kickoff_times:
@@ -237,25 +258,58 @@ def build_weekly_pool_payload(
             )
         }
 
-    # 1. Best single value bets (bounded EV <= +25%)
+    # 1. Best single value bets (Strict Official vs Balanced Watchlist)
+    strategy_cfg_pre = cfg or get_strategy_config()
+    vf = strategy_cfg_pre.value_filter
     singles_raw = sorted(
-        [c for c in candidates if 0.03 <= c.ev <= 0.25 and 1.45 <= c.odds <= 4.50],
+        [
+            c for c in candidates
+            if vf.min_ev_single <= c.ev <= vf.max_ev_single
+            and vf.min_odds_single <= c.odds <= vf.max_odds_single
+            and c.model_prob >= vf.min_model_prob_single
+        ],
         key=lambda c: c.ev + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
         reverse=True,
     )
     singles: list[dict[str, Any]] = []
-    seen_matches: set[tuple[str, str, str, str]] = set()
+    official_match_keys: set[tuple[str, str, str, str]] = set()
     for c in singles_raw:
-        m_key = _match_identity(c)
-        if m_key in seen_matches:
+        mk = _match_identity(c)
+        if mk in official_match_keys:
             continue
-        seen_matches.add(m_key)
+        official_match_keys.add(mk)
         stake_pct = min(0.03, max(0.01, round(c.ev * 0.25, 4)))
-        item = _leg_dict(c, reasons, badges, tags_map)
+        item = _leg_dict(c, reasons, badges, tags_map, xg_adjustments)
         item["recommended_stake_pct"] = stake_pct
         item["recommended_stake_units"] = round(stake_pct * 100.0, 2)
+        item["signal_tier"] = "OFFICIAL"
         singles.append(item)
-        if len(singles) >= 5:
+        if len(singles) >= 8:
+            break
+
+    # 1b. Secondary Watchlist / Balanced tier (prob >= 0.45, odds <= 2.80, EV <= 0.15; excluded from official bot alerts)
+    watchlist_raw = sorted(
+        [
+            c for c in candidates
+            if 0.02 <= c.ev <= 0.15
+            and 1.35 <= c.odds <= 2.80
+            and c.model_prob >= 0.45
+            and _match_identity(c) not in official_match_keys
+        ],
+        key=lambda c: c.ev + 0.12 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
+        reverse=True,
+    )
+    watchlist_candidates: list[dict[str, Any]] = []
+    seen_watch_keys: set[tuple[str, str, str, str]] = set()
+    for c in watchlist_raw:
+        mk = _match_identity(c)
+        if mk in seen_watch_keys:
+            continue
+        seen_watch_keys.add(mk)
+        d = _leg_dict(c, reasons, badges, tags_map, xg_adjustments)
+        d["signal_tier"] = "WATCHLIST"
+        watchlist_candidates.append(d)
+        if len(watchlist_candidates) >= 12:
             break
 
     # 2. Ranked candidates (top 40 uncorrelated legs across distinct matches for extendable chain & league filters)
@@ -405,6 +459,10 @@ def build_weekly_pool_payload(
                     "min_odds": round(float(best_c.min_odds), 2),
                     "model_prob": round(float(best_c.model_prob), 4),
                     "ev": round(float(best_c.ev), 4),
+                    "sharp_fair_odds": best_c.sharp_fair_odds,
+                    "sharp_edge_pct": best_c.sharp_edge_pct,
+                    "market_vig_pct": best_c.market_vig_pct,
+                    "vig_tier": _vig_tier(best_c.market_vig_pct),
                     "xg": str(ms.get("xg") or f"{best_c.expected_home_goals:.2f}-{best_c.expected_away_goals:.2f}"),
                     "has_real_odds": True,
                 }
@@ -456,6 +514,7 @@ def build_weekly_pool_payload(
         "matches_count": len(enriched_matches),
         "active_leagues": active_leagues,
         "singles": singles,
+        "watchlist_candidates": watchlist_candidates,
         "presets": {k: v for k, v in presets.items() if v is not None},
         "ranked_candidates": ranked_candidates,
         "match_alternatives": match_alternatives,
