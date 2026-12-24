@@ -1,8 +1,8 @@
 {
-  "updated_at": "2026-12-24 00:30 UTC",
-  "total_picks": 51,
+  "updated_at": "2026-12-24 20:05 UTC",
+  "total_picks": 52,
   "settled_picks": 41,
-  "pending_picks": 10,
+  "pending_picks": 11,
   "wins": 10,
   "losses": 31,
   "win_rate_pct": 24.39,
@@ -136,6 +136,23 @@
     75.82
   ],
   "recent_picks": [
+    {
+      "id": 52,
+      "created_at": "2026-12-24T17:21:36.559965+00:00",
+      "pick_type": "SINGLE",
+      "total_odds": 1.7,
+      "min_acceptable_odds": 1.58,
+      "model_prob": 0.6455,
+      "expected_value": 0.0974,
+      "stake_units": 0.62,
+      "risk_flag": "OK",
+      "rationale": "La giocata presenta un solido vantaggio atteso (+9.74%) e metriche xG favorevoli all'Over 2.5. Non emergono notizie di spessore o emergenze infortuni tali da invalidare il modello. Il contesto tecnico suggerisce una gara aperta, confermando la bontà della quota a 1.70.",
+      "status": "PENDING",
+      "pnl_units": 0.0,
+      "clv_pct": null,
+      "telegram_message_id": 465,
+      "model_version": "v2.0"
+    },
     {
       "id": 51,
       "created_at": "2026-12-21T19:16:52.676119+00:00",
@@ -627,23 +644,6 @@
       "pnl_units": -1.03,
       "clv_pct": -1.34,
       "telegram_message_id": 305,
-      "model_version": "v2.0"
-    },
-    {
-      "id": 22,
-      "created_at": "2026-12-11T13:02:58.756168+00:00",
-      "pick_type": "SINGLE",
-      "total_odds": 3.88,
-      "min_acceptable_odds": 3.17,
-      "model_prob": 0.3217,
-      "expected_value": 0.2484,
-      "stake_units": 0.81,
-      "risk_flag": "REDUCE_STAKE",
-      "rationale": "Il modello rileva un EV eccezionale (24.84%) sul Go Ahead Eagles DNB contro l'Ajax a quota 3.88. Nonostante la forte spinta matematica, la caratura dell'avversario e la mancanza di dati specifici consigliano prudenza: meglio dimezzare lo stake per gestire la varianza elevata.",
-      "status": "WON",
-      "pnl_units": 0.0,
-      "clv_pct": 288.0,
-      "telegram_message_id": 303,
       "model_version": "v2.0"
     }
   ]
