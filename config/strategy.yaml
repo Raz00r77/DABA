@@ -11,15 +11,15 @@ model:
   ml_weight_in_ensemble: 0.40
   devig_method: "shin"               # "shin" o "power"
   min_team_matches: 6                # Scarta squadre sconosciute (cold-start)
-  market_shrinkage_weight: 0.50      # 50% Modello + 50% Fair Market Line (validato walk-forward A/B)
+  market_shrinkage_weight: 0.45      # 55% Modello + 45% Fair Market Line (bilanciato post-fix Proxy-xG)
 
 value_filter:
-  min_ev_single: 0.035               # +3.5% EV minimo per Singole Value
-  max_ev_single: 0.12                # +12% EV massimo credibile (filtra falsi positivi/overconfidence)
+  min_ev_single: 0.030               # +3.0% EV minimo per Singole Value
+  max_ev_single: 0.15                # +15% EV massimo credibile (filtra falsi positivi/overconfidence)
   min_ev_min_odds_buffer: 0.02       # +2.0% EV residuo per calcolare la Quota Minima Giocabile ADM
   min_odds_single: 1.45
-  max_odds_single: 2.50
-  min_model_prob_single: 0.50
+  max_odds_single: 2.80
+  min_model_prob_single: 0.45
 
 portfolio:
   kelly_fraction: 0.25               # Quarter-Kelly per contenere il drawdown
@@ -88,21 +88,21 @@ league_overrides:
     attack_half_life_days: 130.0
     defense_half_life_days: 210.0
     xg_blend_weight: 0.55
-    min_ev_single: 0.045
-    max_ev_single: 0.10
-    max_odds_single: 2.15
-    min_model_prob_single: 0.55
-    market_shrinkage_weight: 0.60
+    min_ev_single: 0.040
+    max_ev_single: 0.12
+    max_odds_single: 2.40
+    min_model_prob_single: 0.50
+    market_shrinkage_weight: 0.52
   E0:
     half_life_days: 180.0
     attack_half_life_days: 150.0
     defense_half_life_days: 240.0
     xg_blend_weight: 0.70
-    min_ev_single: 0.045
-    max_ev_single: 0.10
-    max_odds_single: 2.15
-    min_model_prob_single: 0.55
-    market_shrinkage_weight: 0.60
+    min_ev_single: 0.035
+    max_ev_single: 0.13
+    max_odds_single: 2.50
+    min_model_prob_single: 0.48
+    market_shrinkage_weight: 0.50
   D1:
     half_life_days: 150.0
     attack_half_life_days: 135.0
@@ -114,11 +114,11 @@ league_overrides:
     attack_half_life_days: 155.0
     defense_half_life_days: 245.0
     xg_blend_weight: 0.70
-    min_ev_single: 0.040
-    max_ev_single: 0.11
-    max_odds_single: 2.30
-    min_model_prob_single: 0.52
-    market_shrinkage_weight: 0.55
+    min_ev_single: 0.035
+    max_ev_single: 0.14
+    max_odds_single: 2.65
+    min_model_prob_single: 0.47
+    market_shrinkage_weight: 0.48
   F1:
     half_life_days: 165.0
     attack_half_life_days: 145.0

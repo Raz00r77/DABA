@@ -44,17 +44,17 @@ class ModelStrategyConfig:
     ml_weight_in_ensemble: float = 0.40
     devig_method: str = "shin"
     min_team_matches: int = 6
-    market_shrinkage_weight: float = 0.50
+    market_shrinkage_weight: float = 0.45
 
 
 @dataclass
 class ValueFilterConfig:
-    min_ev_single: float = 0.035
-    max_ev_single: float = 0.12
+    min_ev_single: float = 0.030
+    max_ev_single: float = 0.15
     min_ev_min_odds_buffer: float = 0.02
     min_odds_single: float = 1.45
-    max_odds_single: float = 2.50
-    min_model_prob_single: float = 0.50
+    max_odds_single: float = 2.80
+    min_model_prob_single: float = 0.45
 
 
 @dataclass

@@ -42,6 +42,20 @@ def _tag_score_adjustment(leg: BetCandidate, tags: list[str]) -> float:
     return adj
 
 
+def _market_family(market: str, selection: str) -> str:
+    m = str(market or "").upper()
+    s = str(selection or "").upper()
+    if m in ("1X2", "DOUBLE_CHANCE", "DNB", "AH"):
+        return "OUTCOME"
+    if m in ("MULTIGOL", "COMBO"):
+        return "MG_COMBO"
+    if (m == "TOTALS" and s.startswith("OVER")) or (m == "BTTS" and s == "YES"):
+        return "OVER_GG"
+    if (m == "TOTALS" and s.startswith("UNDER")) or (m == "BTTS" and s == "NO"):
+        return "UNDER_NG"
+    return "OTHER"
+
+
 def _vig_tier(vig_pct: float | None) -> str | None:
     if vig_pct is None:
         return None
@@ -258,16 +272,24 @@ def build_weekly_pool_payload(
             )
         }
 
-    # 1. Best single value bets (Strict Official vs Balanced Watchlist)
+    # 1. Best single value bets (respecting per-league overrides, aligned with portfolio.py)
     strategy_cfg_pre = cfg or get_strategy_config()
     vf = strategy_cfg_pre.value_filter
+
+    def _passes_official(c: BetCandidate) -> bool:
+        ovr = strategy_cfg_pre.league_overrides.get(c.league_code, {})
+        min_ev_lg = float(ovr.get("min_ev_single", vf.min_ev_single))
+        max_ev_lg = float(ovr.get("max_ev_single", vf.max_ev_single))
+        max_odds_lg = float(ovr.get("max_odds_single", vf.max_odds_single))
+        min_prob_lg = float(ovr.get("min_model_prob_single", vf.min_model_prob_single))
+        return (
+            min_ev_lg <= c.ev <= max_ev_lg
+            and vf.min_odds_single <= c.odds <= max_odds_lg
+            and c.model_prob >= min_prob_lg
+        )
+
     singles_raw = sorted(
-        [
-            c for c in candidates
-            if vf.min_ev_single <= c.ev <= vf.max_ev_single
-            and vf.min_odds_single <= c.odds <= vf.max_odds_single
-            and c.model_prob >= vf.min_model_prob_single
-        ],
+        [c for c in candidates if _passes_official(c)],
         key=lambda c: c.ev + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
         reverse=True,
     )
@@ -284,16 +306,16 @@ def build_weekly_pool_payload(
         item["recommended_stake_units"] = round(stake_pct * 100.0, 2)
         item["signal_tier"] = "OFFICIAL"
         singles.append(item)
-        if len(singles) >= 8:
+        if len(singles) >= 12:
             break
 
-    # 1b. Secondary Watchlist / Balanced tier (prob >= 0.45, odds <= 2.80, EV <= 0.15; excluded from official bot alerts)
+    # 1b. Secondary Watchlist / Balanced tier (broader range for user choice; excluded from official bot alerts)
     watchlist_raw = sorted(
         [
             c for c in candidates
-            if 0.02 <= c.ev <= 0.15
-            and 1.35 <= c.odds <= 2.80
-            and c.model_prob >= 0.45
+            if 0.01 <= c.ev <= 0.18
+            and 1.30 <= c.odds <= 3.20
+            and c.model_prob >= 0.40
             and _match_identity(c) not in official_match_keys
         ],
         key=lambda c: c.ev + 0.12 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
@@ -309,34 +331,56 @@ def build_weekly_pool_payload(
         d = _leg_dict(c, reasons, badges, tags_map, xg_adjustments)
         d["signal_tier"] = "WATCHLIST"
         watchlist_candidates.append(d)
-        if len(watchlist_candidates) >= 12:
+        if len(watchlist_candidates) >= 18:
             break
 
-    # 2. Ranked candidates (top 40 uncorrelated legs across distinct matches for extendable chain & league filters)
+    # 2. Ranked candidates (top 60 uncorrelated legs) + family-diverse match alternatives (up to 5/match)
     ranked_raw = sorted(
-        [c for c in candidates if c.model_prob >= 0.35 and -0.05 <= c.ev <= 0.25 and c.odds <= 3.50],
+        [c for c in candidates if c.model_prob >= 0.35 and -0.05 <= c.ev <= 0.25 and c.odds <= 3.80],
         key=lambda c: c.ev + 0.12 * c.model_prob + _tag_score_adjustment(c, tags_map.get(_candidate_key(c), [])),
         reverse=True,
     )
     ranked_candidates: list[dict[str, Any]] = []
     seen_ranked_matches: set[tuple[str, str, str, str]] = set()
-    match_alternatives: dict[str, list[dict[str, Any]]] = {}
+    all_opts_by_mid: dict[str, list[BetCandidate]] = {}
     seen_alt_keys: dict[str, set[tuple[str, str]]] = {}
     for c in ranked_raw:
         m_key = _match_identity(c)
         mid_str = str(c.match_id) if c.match_id is not None else f"{c.home_team}-{c.away_team}|{c.match_date}"
-        alt_bucket = match_alternatives.setdefault(mid_str, [])
         alt_seen = seen_alt_keys.setdefault(mid_str, set())
         ms_key = (c.market, c.selection)
-        if ms_key not in alt_seen and len(alt_bucket) < 3:
+        if ms_key not in alt_seen:
             alt_seen.add(ms_key)
-            alt_bucket.append(_leg_dict(c, reasons, badges, tags_map))
+            all_opts_by_mid.setdefault(mid_str, []).append(c)
         if m_key in seen_ranked_matches:
             continue
-        seen_ranked_matches.add(m_key)
-        ranked_candidates.append(_leg_dict(c, reasons, badges, tags_map))
-        if len(ranked_candidates) >= 40:
-            break
+        if len(ranked_candidates) < 60:
+            seen_ranked_matches.add(m_key)
+            ranked_candidates.append(_leg_dict(c, reasons, badges, tags_map, xg_adjustments))
+
+    match_alternatives: dict[str, list[dict[str, Any]]] = {}
+    for mid_str, opts in all_opts_by_mid.items():
+        picked: list[BetCandidate] = []
+        used_ms: set[tuple[str, str]] = set()
+        used_fams: set[str] = set()
+        # Pass 1: pick best representative from each distinct market family
+        for cand in opts:
+            fam = _market_family(cand.market, cand.selection)
+            if fam not in used_fams:
+                used_fams.add(fam)
+                used_ms.add((cand.market, cand.selection))
+                picked.append(cand)
+                if len(picked) >= 4:
+                    break
+        # Pass 2: fill remaining slots up to 5 by score order
+        for cand in opts:
+            if len(picked) >= 5:
+                break
+            if (cand.market, cand.selection) in used_ms:
+                continue
+            used_ms.add((cand.market, cand.selection))
+            picked.append(cand)
+        match_alternatives[mid_str] = [_leg_dict(cand, reasons, badges, tags_map, xg_adjustments) for cand in picked]
 
     # Map derived 9x9 fair markets (MG Casa/Ospite, Somma Gol) by match_id for read-only reference
     fair_markets_by_match: dict[str, list[dict[str, Any]]] = {}

@@ -15,10 +15,10 @@ class TestGuardrailsV191(unittest.TestCase):
         self.assertIn("F1", leagues)
         cfg = get_strategy_config()
         self.assertEqual(cfg.model.min_team_matches, 6)
-        self.assertAlmostEqual(cfg.model.market_shrinkage_weight, 0.50, places=2)
-        self.assertAlmostEqual(cfg.value_filter.max_ev_single, 0.12, places=2)
-        self.assertAlmostEqual(cfg.value_filter.max_odds_single, 2.50, places=2)
-        self.assertAlmostEqual(cfg.value_filter.min_model_prob_single, 0.50, places=2)
+        self.assertAlmostEqual(cfg.model.market_shrinkage_weight, 0.45, places=2)
+        self.assertAlmostEqual(cfg.value_filter.max_ev_single, 0.15, places=2)
+        self.assertAlmostEqual(cfg.value_filter.max_odds_single, 2.80, places=2)
+        self.assertAlmostEqual(cfg.value_filter.min_model_prob_single, 0.45, places=2)
 
     def test_cold_start_history_check_and_market_shrinkage(self):
         matches = make_synthetic_season(120, seed=5)

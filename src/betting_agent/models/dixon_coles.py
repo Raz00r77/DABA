@@ -266,6 +266,9 @@ class DixonColesModel:
     home_adv: float = 0.25
     rho: float = -0.08
     avg_goal_rate: float = 1.30
+    avg_home_rate: float = 1.45
+    avg_away_rate: float = 1.15
+    _ha_residual: float = 0.0
 
     def fit(self, matches: list[dict[str, Any]], as_of_date: str | None = None) -> "DixonColesModel":
         finished = [
@@ -304,10 +307,29 @@ class DixonColesModel:
         else:
             self.current_season_games = {}
 
+        # Mean-preserving xG safeguard against corrupted/inflated legacy proxy-xG rows
+        xg_scale = 1.0
+        xg_sum_tot = 0.0
+        real_sum_tot = 0.0
+        xg_pair_count = 0
+        for m in finished:
+            if m.get("home_xg") is not None and m.get("away_xg") is not None:
+                xg_sum_tot += float(m["home_xg"]) + float(m["away_xg"])
+                real_sum_tot += int(m["home_goals"]) + int(m["away_goals"])
+                xg_pair_count += 1
+        if xg_pair_count >= 10 and xg_sum_tot > 1e-6 and real_sum_tot > 0.0:
+            mean_xg = xg_sum_tot / xg_pair_count
+            mean_real = real_sum_tot / xg_pair_count
+            if abs(mean_xg / mean_real - 1.0) > 0.05:
+                xg_scale = max(0.4, min(2.0, mean_real / mean_xg))
+
         # Precompute effective goals (blending real goals with xG / Proxy-xG) and asymmetric time weights
         prepared: list[tuple[int, int, float, float, int, int, float, float, float]] = []
         total_w = 0.0
-        total_g = 0.0
+        total_g_h = 0.0
+        total_g_a = 0.0
+        tw_att = [0.0] * n_teams
+        tw_def = [0.0] * n_teams
         for m in finished:
             dt = _parse_date(m["match_date"])
             days_ago = max(0.0, (ref_dt - dt).days)
@@ -318,27 +340,39 @@ class DixonColesModel:
             ag_real = int(m["away_goals"])
             if m.get("home_xg") is not None and m.get("away_xg") is not None:
                 alpha = self.xg_blend_weight
-                hg_eff = (1.0 - alpha) * hg_real + alpha * float(m["home_xg"])
-                ag_eff = (1.0 - alpha) * ag_real + alpha * float(m["away_xg"])
+                h_xg_c = float(m["home_xg"]) * xg_scale
+                a_xg_c = float(m["away_xg"]) * xg_scale
+                hg_eff = (1.0 - alpha) * hg_real + alpha * h_xg_c
+                ag_eff = (1.0 - alpha) * ag_real + alpha * a_xg_c
             else:
                 hg_eff = float(hg_real)
                 ag_eff = float(ag_real)
 
+            hi = idx[m["home_team"]]
+            ai = idx[m["away_team"]]
             prepared.append(
-                (idx[m["home_team"]], idx[m["away_team"]], hg_eff, ag_eff, hg_real, ag_real, w_att, w_def, w_mid)
+                (hi, ai, hg_eff, ag_eff, hg_real, ag_real, w_att, w_def, w_mid)
             )
             total_w += w_mid
-            total_g += w_mid * (hg_eff + ag_eff) * 0.5
+            total_g_h += w_mid * hg_eff
+            total_g_a += w_mid * ag_eff
+            tw_att[hi] += w_att
+            tw_att[ai] += w_att
+            tw_def[hi] += w_def
+            tw_def[ai] += w_def
 
-        self.avg_goal_rate = max(0.5, total_g / max(1e-6, total_w))
-        base_log = math.log(self.avg_goal_rate)
+        self.avg_home_rate = max(0.4, total_g_h / max(1e-6, total_w))
+        self.avg_away_rate = max(0.35, total_g_a / max(1e-6, total_w))
+        self.avg_goal_rate = max(0.5, 0.5 * (self.avg_home_rate + self.avg_away_rate))
+        base_log_h = math.log(self.avg_home_rate)
+        base_log_a = math.log(self.avg_away_rate)
 
         try:
             import numpy as np  # type: ignore
             from scipy.optimize import minimize  # type: ignore
 
             x0 = np.zeros(2 * n_teams + 2, dtype=float)
-            x0[-2] = 0.25  # home_adv
+            x0[-2] = 0.0  # residual home_adv around (base_log_h - base_log_a)
             x0[-1] = -0.07  # rho
             l2_att = self.l2_reg
             l2_def = self.l2_reg * (att_hl / max(1.0, def_hl))
@@ -346,14 +380,15 @@ class DixonColesModel:
             def nll(params: Any) -> float:
                 att = params[:n_teams]
                 dfn = params[n_teams : 2 * n_teams]
-                ha = params[-2]
+                ha_res = params[-2]
                 rho_val = params[-1]
-                # Mean-center attack to remove identifiability shift
+                # Mean-center both attack and defense to remove identifiability shift
                 att_c = att - np.mean(att)
+                dfn_c = dfn - np.mean(dfn)
                 loss = 0.0
                 for hi, ai, hg_e, ag_e, hg_r, ag_r, _, _, w_mid in prepared:
-                    lam = math.exp(max(-3.0, min(3.0, base_log + att_c[hi] + dfn[ai] + ha)))
-                    mu = math.exp(max(-3.0, min(3.0, base_log + att_c[ai] + dfn[hi])))
+                    lam = math.exp(max(-3.0, min(3.0, base_log_h + att_c[hi] + dfn_c[ai] + 0.5 * ha_res)))
+                    mu = math.exp(max(-3.0, min(3.0, base_log_a + att_c[ai] + dfn_c[hi] - 0.5 * ha_res)))
                     tau_val = _tau(hg_r, ag_r, lam, mu, rho_val)
                     ll = (
                         hg_e * math.log(lam) - lam
@@ -361,47 +396,47 @@ class DixonColesModel:
                         + math.log(tau_val)
                     )
                     loss -= w_mid * ll
-                reg = l2_att * float(np.sum(att_c ** 2)) + l2_def * float(np.sum(dfn ** 2))
+                reg = l2_att * float(np.sum(att_c ** 2)) + l2_def * float(np.sum(dfn_c ** 2))
                 return loss + reg
 
-            bounds = [(-1.8, 1.8)] * (2 * n_teams) + [(-0.5, 0.8), (-0.25, 0.25)]
+            bounds = [(-1.8, 1.8)] * (2 * n_teams) + [(-0.4, 0.4), (-0.25, 0.25)]
             res = minimize(nll, x0, method="L-BFGS-B", bounds=bounds, options={"maxiter": 120})
             att_final = res.x[:n_teams] - float(np.mean(res.x[:n_teams]))
-            dfn_final = res.x[n_teams : 2 * n_teams]
-            self.home_adv = float(res.x[-2])
+            dfn_final = res.x[n_teams : 2 * n_teams] - float(np.mean(res.x[n_teams : 2 * n_teams]))
+            ha_res_final = float(res.x[-2])
+            self._ha_residual = ha_res_final
+            self.home_adv = round((base_log_h - base_log_a) + ha_res_final, 4)
             self.rho = float(res.x[-1])
             self.attack = {t: float(att_final[i]) for i, t in enumerate(teams)}
             self.defense = {t: float(dfn_final[i]) for i, t in enumerate(teams)}
         except ImportError:
-            # Zero-dependency iterative IRLS / coordinate gradient updates
+            # Zero-dependency normalized per-team IRLS / coordinate gradient updates
             att = [0.0] * n_teams
             dfn = [0.0] * n_teams
-            ha = 0.22
-            lr = 0.015
 
             for _ in range(35):
                 g_att = [0.0] * n_teams
                 g_dfn = [0.0] * n_teams
-                g_ha = 0.0
-                for hi, ai, hg_e, ag_e, _, _, w_att, w_def, w_mid in prepared:
-                    lam = math.exp(max(-2.5, min(2.5, base_log + att[hi] + dfn[ai] + ha)))
-                    mu = math.exp(max(-2.5, min(2.5, base_log + att[ai] + dfn[hi])))
+                for hi, ai, hg_e, ag_e, _, _, w_att, w_def, _ in prepared:
+                    lam = math.exp(max(-2.5, min(2.5, base_log_h + att[hi] + dfn[ai])))
+                    mu = math.exp(max(-2.5, min(2.5, base_log_a + att[ai] + dfn[hi])))
                     err_h = hg_e - lam
                     err_a = ag_e - mu
                     g_att[hi] += w_att * err_h
                     g_dfn[ai] += w_def * err_h
-                    g_ha += w_mid * err_h
                     g_att[ai] += w_att * err_a
                     g_dfn[hi] += w_def * err_a
 
                 for i in range(n_teams):
-                    att[i] = max(-1.5, min(1.5, att[i] + lr * (g_att[i] - self.l2_reg * att[i])))
-                    dfn[i] = max(-1.5, min(1.5, dfn[i] + lr * (g_dfn[i] - self.l2_reg * dfn[i])))
+                    att[i] = max(-1.5, min(1.5, att[i] + 0.35 * (g_att[i] - self.l2_reg * att[i]) / max(3.0, tw_att[i])))
+                    dfn[i] = max(-1.5, min(1.5, dfn[i] + 0.35 * (g_dfn[i] - self.l2_reg * dfn[i]) / max(3.0, tw_def[i])))
                 mean_att = sum(att) / n_teams
+                mean_dfn = sum(dfn) / n_teams
                 att = [a - mean_att for a in att]
-                ha = max(-0.2, min(0.6, ha + lr * 0.2 * g_ha))
+                dfn = [d - mean_dfn for d in dfn]
 
-            self.home_adv = ha
+            self._ha_residual = 0.0
+            self.home_adv = round(base_log_h - base_log_a, 4)
             self.rho = -0.07
             self.attack = {t: att[i] for i, t in enumerate(teams)}
             self.defense = {t: dfn[i] for i, t in enumerate(teams)}
@@ -414,7 +449,9 @@ class DixonColesModel:
         away_team: str,
         match_date: str | None = None,
     ) -> DixonColesPrediction:
-        base_log = math.log(max(0.5, self.avg_goal_rate))
+        base_log_h = math.log(max(0.4, self.avg_home_rate))
+        base_log_a = math.log(max(0.35, self.avg_away_rate))
+        ha_res = float(getattr(self, "_ha_residual", 0.0))
         att_h = self.attack.get(home_team, 0.0)
         def_h = self.defense.get(home_team, 0.0)
         att_a = self.attack.get(away_team, 0.0)
@@ -443,8 +480,8 @@ class DixonColesModel:
             except ValueError:
                 pass
 
-        lam = math.exp(max(-2.5, min(2.5, base_log + att_h + def_a + self.home_adv)))
-        mu = math.exp(max(-2.5, min(2.5, base_log + att_a + def_h)))
+        lam = math.exp(max(-2.5, min(2.5, base_log_h + att_h + def_a + 0.5 * ha_res)))
+        mu = math.exp(max(-2.5, min(2.5, base_log_a + att_a + def_h - 0.5 * ha_res)))
         grid = compute_bivariate_markets(lam, mu, rho=eff_rho, max_goals=self.max_goals)
 
         return DixonColesPrediction(

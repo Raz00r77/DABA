@@ -89,21 +89,18 @@ def extract_candidates(
     # Derive bivariate Dixon-Coles market-anchored odds (zero leakage from model) for Totals, BTTS, Multigol & Combo
     oo25, ou25 = match_row.get("odds_over25"), match_row.get("odds_under25")
     if oo25 and ou25 and float(oo25) > 1.05 and float(ou25) > 1.05:
-        inv_o = 1.0 / float(oo25)
-        inv_u = 1.0 / float(ou25)
-        p_mkt_o25 = max(0.05, min(0.95, inv_o / (inv_o + inv_u)))
+        fair_ou = devig([float(oo25), float(ou25)], method="shin")
+        p_mkt_o25 = max(0.05, min(0.95, fair_ou[0]))
 
         h_share = 0.54
         if oh and od and oa and float(oh) > 1.0 and float(od) > 1.0 and float(oa) > 1.0:
-            ih, id_, ia = 1.0 / float(oh), 1.0 / float(od), 1.0 / float(oa)
-            sum_1x2 = ih + id_ + ia
-            if sum_1x2 > 0:
-                h_share = max(0.24, min(0.76, (ih + 0.5 * id_) / sum_1x2))
+            fair_1x2 = devig([float(oh), float(od), float(oa)], method="shin")
+            h_share = max(0.24, min(0.76, fair_1x2[0] + 0.5 * fair_1x2[1]))
 
         lo, hi = 0.6, 6.0
         for _ in range(18):
             mid = 0.5 * (lo + hi)
-            g_mid = compute_bivariate_markets(mid * h_share, mid * (1.0 - h_share), rho=-0.06, max_goals=8)
+            g_mid = compute_bivariate_markets(mid * h_share, mid * (1.0 - h_share), rho=-0.08, max_goals=8)
             if g_mid["prob_over25"] < p_mkt_o25:
                 lo = mid
             else:
@@ -112,7 +109,7 @@ def extract_candidates(
         mkt_grid = compute_bivariate_markets(
             tot_lam * h_share,
             tot_lam * (1.0 - h_share),
-            rho=-0.06,
+            rho=-0.08,
             max_goals=8,
         )
 
@@ -138,8 +135,8 @@ def extract_candidates(
         ]
         for d_mkt, d_sel, p_mkt in derived_specs:
             p_c = max(0.05, min(0.95, float(p_mkt)))
-            # Realistic Italian ADM payout for secondary/derived markets (9%-10% margin)
-            vig = 0.90 if (p_c >= 0.72 or p_c < 0.40) else 0.91
+            # Balanced Italian ADM payout for secondary/derived markets (8%-9.5% margin)
+            vig = 0.905 if (p_c >= 0.72 or p_c < 0.40) else 0.92
             proxy_odds = round((1.0 / p_c) * vig, 2)
             if 1.10 <= proxy_odds <= 5.50:
                 market_odds.append((d_mkt, d_sel, proxy_odds))

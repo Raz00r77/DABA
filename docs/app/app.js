@@ -56,6 +56,7 @@ const state = {
   maxOddsCap: null, // null = all odds (rightmost tick), or numeric step 1.20, 1.40, 1.60, ...
   leagueFilter: "ALL",
   daysFilter: 7,
+  marketFamilyFilter: "ALL",
   search: "",
   stakeEur: 5,
   planBudgetEur: 20,
@@ -222,6 +223,16 @@ function getLegKey(leg) {
   return `m:${String(leg.match || "").toLowerCase()}|${String(leg.match_date || "").slice(0, 10)}`;
 }
 
+function getMarketFamily(item) {
+  const m = String(item?.market || "").toUpperCase();
+  const s = String(item?.selection || "").toUpperCase();
+  if (m === "1X2" || m === "DOUBLE_CHANCE" || m === "DNB" || m === "AH") return "OUTCOME";
+  if (m === "MULTIGOL" || m === "COMBO") return "MG_COMBO";
+  if ((m === "TOTALS" && s.startsWith("OVER")) || (m === "BTTS" && s === "YES")) return "OVER_GG";
+  if ((m === "TOTALS" && s.startsWith("UNDER")) || (m === "BTTS" && s === "NO")) return "UNDER_NG";
+  return "OTHER";
+}
+
 function getUnifiedMatchMarkets() {
   const pool = state.pool;
   const groupedMap = new Map();
@@ -231,6 +242,7 @@ function getUnifiedMatchMarkets() {
   const sources = [];
   if (Array.isArray(pool.ranked_candidates)) sources.push(...pool.ranked_candidates);
   if (Array.isArray(pool.singles)) sources.push(...pool.singles);
+  if (Array.isArray(pool.watchlist_candidates)) sources.push(...pool.watchlist_candidates);
   if (pool.profile_singles && typeof pool.profile_singles === "object") {
     for (const arr of Object.values(pool.profile_singles)) {
       if (Array.isArray(arr)) sources.push(...arr);
@@ -243,12 +255,14 @@ function getUnifiedMatchMarkets() {
   }
 
   const q = state.search.trim().toLowerCase();
+  const famFilter = state.marketFamilyFilter || "ALL";
   const seenKeyMkt = new Set();
 
   for (const c of sources) {
     if (!c) continue;
     if (!matchesDateWindow(c, state.daysFilter)) continue;
     if (!matchesLeagueGroup(c, state.leagueFilter)) continue;
+    if (famFilter !== "ALL" && getMarketFamily(c) !== famFilter) continue;
     if (q) {
       const hay = `${c.match || ""} ${humanizeLeague(c.league)} ${c.league || ""}`.toLowerCase();
       if (!hay.includes(q)) continue;
@@ -283,7 +297,7 @@ function getBuilderPoolContext() {
     const allowed = arr.filter((c) => Number(c.odds) <= effectiveCap + 1e-6);
     if (!allowed.length) continue;
     items.push(allowed[0]);
-    filteredAltsByMatch[mk] = allowed.slice(0, 4);
+    filteredAltsByMatch[mk] = allowed.slice(0, 5);
   }
 
   const scoreFn = (item) => (Number(item.ev) || 0) + 0.12 * (Number(item.model_prob) || 0);
@@ -2070,6 +2084,23 @@ function bindEvents() {
         state.daysFilter = [0, 3, 5, 7].includes(d) ? d : 7;
       }
       document.querySelectorAll("[data-days]").forEach((b) => b.classList.toggle("active", b === btn));
+      applyBuilderDefaultSelection();
+      renderBuilder();
+    });
+  });
+
+  document.querySelectorAll("[data-mgrp]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const fam = String(btn.dataset.mgrp || "ALL").toUpperCase();
+      state.marketFamilyFilter = ["ALL", "OUTCOME", "OVER_GG", "UNDER_NG", "MG_COMBO"].includes(fam) ? fam : "ALL";
+      document.querySelectorAll("[data-mgrp]").forEach((b) => b.classList.toggle("active", b === btn));
+      if (state.marketFamilyFilter !== "ALL") {
+        for (const [k, alt] of Object.entries(state.selectedAltByMatch)) {
+          if (getMarketFamily(alt) !== state.marketFamilyFilter) {
+            delete state.selectedAltByMatch[k];
+          }
+        }
+      }
       applyBuilderDefaultSelection();
       renderBuilder();
     });

@@ -2,6 +2,8 @@ import unittest
 from pathlib import Path
 
 from betting_agent.config import get_strategy_config
+from betting_agent.ingestion.proxy_xg import ProxyXGModel
+from betting_agent.models.dixon_coles import DixonColesModel
 from betting_agent.models.predictor import MatchPredictor, apply_key_absence_delta
 from betting_agent.models.radar import compute_value_and_trap_radar
 from betting_agent.strategy.portfolio import BetCandidate, extract_candidates
@@ -107,8 +109,72 @@ class TestDabaV4Evolution(unittest.TestCase):
             "replaceWeakestLeg",
             "computePersonalEdgeProfile",
             "renderWatchlistSection",
+            "getMarketFamily",
+            "marketFamilyFilterBar",
         ):
-            self.assertIn(sym, js)
+            self.assertIn(sym, js if sym != "marketFamilyFilterBar" else html)
+
+    def test_v41_proxy_xg_unbiased_and_dc_safeguard(self) -> None:
+        # 1. ProxyXG default prior stays realistic (~2.74 goals/match on typical box score)
+        px = ProxyXGModel()
+        px.weights = px._default_prior_weights()
+        pair = px.predict_match({
+            "home_shots": 14, "away_shots": 11,
+            "home_shots_on_target": 5, "away_shots_on_target": 4,
+            "home_corners": 5, "away_corners": 4,
+            "home_goals": 1, "away_goals": 1,
+        })
+        self.assertIsNotNone(pair)
+        tot_px = pair[0] + pair[1]
+        self.assertGreaterEqual(tot_px, 2.30)
+        self.assertLessEqual(tot_px, 3.15)
+
+        # 2. Goal-calibrated fallback with >= 30 matches (zero goal leakage: weights[4] == 0.0)
+        synth = []
+        for i in range(40):
+            synth.append({
+                "home_shots": 12 + (i % 5), "away_shots": 9 + (i % 4),
+                "home_shots_on_target": 4 + (i % 3), "away_shots_on_target": 3 + (i % 2),
+                "home_corners": 5, "away_corners": 4,
+                "home_goals": 1 + (1 if i % 3 == 0 else 0),
+                "away_goals": 1 + (1 if i % 4 == 0 else 0),
+                "home_xg": None, "away_xg": None, "is_proxy_xg": 0,
+            })
+        px2 = ProxyXGModel().fit(synth)
+        self.assertEqual(px2.weights[4], 0.0)
+
+        # 3. DixonColesModel mean-preserving xG safeguard resists +45% corrupted legacy proxy-xG
+        base_matches = make_synthetic_season(120, seed=42)
+        corrupted = []
+        for m in base_matches:
+            mc = dict(m)
+            mc["home_xg"] = round(float(m["home_goals"]) * 1.45 + 0.25, 2)
+            mc["away_xg"] = round(float(m["away_goals"]) * 1.45 + 0.20, 2)
+            corrupted.append(mc)
+        dc_clean = DixonColesModel().fit(base_matches)
+        dc_corr = DixonColesModel().fit(corrupted)
+        mean_real = sum(m["home_goals"] + m["away_goals"] for m in base_matches) / len(base_matches)
+        self.assertLess(abs((dc_corr.avg_home_rate + dc_corr.avg_away_rate) - mean_real), 0.35)
+        self.assertLess(abs((dc_corr.avg_home_rate + dc_corr.avg_away_rate) - (dc_clean.avg_home_rate + dc_clean.avg_away_rate)), 0.35)
+
+    def test_v41_family_diverse_match_alternatives(self) -> None:
+        cfg = get_strategy_config()
+        # Same match with 4 OVER/BTTS options scoring higher than UNDER/OUTCOME/MG_COMBO
+        cands = [
+            BetCandidate(10, "I1", "2026-12-29", "Inter", "Milan", "TOTALS", "OVER_2.5", 1.85, 0.59, 0.091, 1.72, 1.5, 1.2),
+            BetCandidate(10, "I1", "2026-12-29", "Inter", "Milan", "BTTS", "YES", 1.80, 0.60, 0.080, 1.70, 1.5, 1.2),
+            BetCandidate(10, "I1", "2026-12-29", "Inter", "Milan", "TOTALS", "OVER_3.5", 2.90, 0.38, 0.102, 2.68, 1.5, 1.2),
+            BetCandidate(10, "I1", "2026-12-29", "Inter", "Milan", "TOTALS", "UNDER_2.5", 2.00, 0.51, 0.020, 1.98, 1.5, 1.2),
+            BetCandidate(10, "I1", "2026-12-29", "Inter", "Milan", "1X2", "HOME", 2.05, 0.50, 0.025, 2.02, 1.5, 1.2),
+            BetCandidate(10, "I1", "2026-12-29", "Inter", "Milan", "MULTIGOL", "2_4", 1.60, 0.63, 0.008, 1.61, 1.5, 1.2),
+        ]
+        payload = build_weekly_pool_payload(cands, cfg=cfg)
+        alts = payload["match_alternatives"]["10"]
+        self.assertEqual(len(alts), 5)
+        mkts_sels = {(a["market"], a["selection"]) for a in alts}
+        self.assertIn(("TOTALS", "UNDER_2.5"), mkts_sels)
+        self.assertIn(("1X2", "HOME"), mkts_sels)
+        self.assertIn(("MULTIGOL", "2_4"), mkts_sels)
 
 
 if __name__ == "__main__":

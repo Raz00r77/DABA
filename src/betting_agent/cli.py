@@ -130,12 +130,12 @@ def cmd_ingest_history(store: BettingStore, current_only: bool = False) -> None:
             total_matches += store.bulk_upsert_matches(records)
             print(f"[OK] Ingested {len(records)} matches for {lg.name} ({season})")
 
-    # Train Proxy-xG on real xG matches (Serie A) and impute missing xG (Serie B)
+    # Train Proxy-xG on real xG matches (or goal-calibrated shot stats) and heal missing/legacy proxy-xG rows
     all_matches = store.get_matches(status="FINISHED")
     proxy = ProxyXGModel().fit(all_matches)
     imputed = 0
     for m in all_matches:
-        if m.get("home_xg") is None:
+        if m.get("home_xg") is None or bool(m.get("is_proxy_xg")):
             pred_xg = proxy.predict_match(m)
             if pred_xg:
                 store.update_match_proxy_xg(m["id"], pred_xg[0], pred_xg[1])
@@ -277,7 +277,7 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         team_metrics_map = {t["team_name"]: t for t in build_team_department_metrics(finished)}
 
     league_strengths = {lg.code: lg.league_strength for lg in get_leagues_config(only_enabled=False)}
-    predictor = MatchPredictor(
+    global_predictor = MatchPredictor(
         half_life_days=cfg.model.dixon_coles_half_life_days,
         attack_half_life_days=cfg.model.attack_half_life_days,
         defense_half_life_days=cfg.model.defense_half_life_days,
@@ -294,14 +294,44 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
         graph_tensor_max_shift=cfg.graph_tensor.max_log_shift,
         graph_tensor_min_matches=cfg.graph_tensor.min_training_matches,
     ).fit(finished)
-    if predictor.graph_tensor is not None:
-        gt_diag = predictor.graph_tensor.diagnostics()
+    if global_predictor.graph_tensor is not None:
+        gt_diag = global_predictor.graph_tensor.diagnostics()
         gt_mode = "LIVE" if cfg.graph_tensor.enabled else "SHADOW"
         print(
             f"[GRAPH-TENSOR v3.0 {gt_mode}] fitted={gt_diag['fitted']} n={gt_diag['n_training']} "
             f"teams={gt_diag['teams']} intransitivity={gt_diag['intransitivity_ratio']:.3f} "
             f"tensor={gt_diag['tensor_active']} hodge_top3={gt_diag['hodge_top3']}"
         )
+
+    # Fit dedicated per-league predictors for domestic leagues with >= 80 finished matches
+    predictors_by_league: dict[str, MatchPredictor] = {}
+    scheduled_leagues = sorted({str(m.get("league_code") or "").upper() for m in scheduled})
+    for lg_code in scheduled_leagues:
+        if not lg_code or lg_code in ("UCL", "UEL"):
+            continue
+        lg_finished = [m for m in finished if str(m.get("league_code") or "").upper() == lg_code]
+        if len(lg_finished) < 80:
+            continue
+        ovr = cfg.league_overrides.get(lg_code, {})
+        predictors_by_league[lg_code] = MatchPredictor(
+            half_life_days=float(ovr.get("half_life_days", cfg.model.dixon_coles_half_life_days)),
+            attack_half_life_days=float(ovr.get("attack_half_life_days", cfg.model.attack_half_life_days)),
+            defense_half_life_days=float(ovr.get("defense_half_life_days", cfg.model.defense_half_life_days)),
+            xg_blend_weight=float(ovr.get("xg_blend_weight", cfg.model.xg_blend_weight)),
+            league_strengths=league_strengths,
+            enable_temperature_calibration=cfg.model.enable_temperature_calibration,
+            enable_graph_tensor=cfg.graph_tensor.enabled or cfg.graph_tensor.shadow_mode,
+            graph_tensor_shadow=not cfg.graph_tensor.enabled,
+            graph_tensor_weights=(
+                cfg.graph_tensor.graph_weight,
+                cfg.graph_tensor.vector_weight,
+                cfg.graph_tensor.tensor_weight,
+            ),
+            graph_tensor_max_shift=cfg.graph_tensor.max_log_shift,
+            graph_tensor_min_matches=cfg.graph_tensor.min_training_matches,
+        ).fit(lg_finished)
+    if predictors_by_league:
+        print(f"[PER-LEAGUE FIT] Fitted dedicated predictors for: {sorted(predictors_by_league.keys())}")
 
     residual_model: ResidualAlphaModel | None = None
     residual_shadow = (not cfg.residual_ml.enabled) and cfg.residual_ml.shadow_mode
@@ -361,6 +391,8 @@ def cmd_run_analysis(store: BettingStore, publish: bool = False, publish_radar: 
 
     for m in scheduled:
         m_id = int(m["id"])
+        lg_code = str(m["league_code"]).upper()
+        predictor = predictors_by_league.get(lg_code, global_predictor)
 
         if not predictor.has_sufficient_history(
             str(m["home_team"]),
