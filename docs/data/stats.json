@@ -1,28 +1,28 @@
 {
-  "updated_at": "2026-12-28 01:16 UTC",
+  "updated_at": "2026-12-29 00:41 UTC",
   "total_picks": 59,
-  "settled_picks": 41,
-  "pending_picks": 18,
-  "wins": 10,
-  "losses": 31,
-  "win_rate_pct": 24.39,
-  "total_staked_units": 71.56,
-  "total_pnl_units": -24.18,
-  "yield_pct": -33.79,
-  "avg_clv_pct": 19.14,
+  "settled_picks": 48,
+  "pending_picks": 11,
+  "wins": 11,
+  "losses": 37,
+  "win_rate_pct": 22.92,
+  "total_staked_units": 79.98,
+  "total_pnl_units": -29.94,
+  "yield_pct": -37.43,
+  "avg_clv_pct": 18.36,
   "by_pick_type": {
     "SINGLE": {
-      "settled": 37,
-      "wins": 10,
-      "staked_units": 69.56,
-      "pnl_units": -22.18,
-      "yield_pct": -31.89
+      "settled": 43,
+      "wins": 11,
+      "staked_units": 77.48,
+      "pnl_units": -27.44,
+      "yield_pct": -35.42
     },
     "SCHEDINA": {
-      "settled": 4,
+      "settled": 5,
       "wins": 0,
-      "staked_units": 2.0,
-      "pnl_units": -2.0,
+      "staked_units": 2.5,
+      "pnl_units": -2.5,
       "yield_pct": -100.0
     }
   },
@@ -56,11 +56,11 @@
       "yield_pct": -100.0
     },
     "E0": {
-      "settled": 9,
-      "wins": 4,
-      "staked_units": 16.07,
-      "pnl_units": 3.14,
-      "yield_pct": 19.54
+      "settled": 16,
+      "wins": 5,
+      "staked_units": 24.49,
+      "pnl_units": -2.62,
+      "yield_pct": -10.7
     },
     "SP1": {
       "settled": 4,
@@ -130,10 +130,17 @@
     84.67,
     81.67,
     78.67,
-    77.38,
-    76.88,
-    76.32,
-    75.82
+    76.81,
+    75.52,
+    77.26,
+    76.76,
+    76.2,
+    75.7,
+    74.75,
+    74.18,
+    71.18,
+    70.68,
+    70.06
   ],
   "recent_picks": [
     {
@@ -266,9 +273,9 @@
       "stake_units": 0.62,
       "risk_flag": "OK",
       "rationale": "La giocata presenta un solido vantaggio atteso (+9.74%) e metriche xG favorevoli all'Over 2.5. Non emergono notizie di spessore o emergenze infortuni tali da invalidare il modello. Il contesto tecnico suggerisce una gara aperta, confermando la bontà della quota a 1.70.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
-      "clv_pct": null,
+      "status": "LOST",
+      "pnl_units": -0.62,
+      "clv_pct": -1.32,
       "telegram_message_id": 465,
       "model_version": "v2.0"
     },
@@ -283,8 +290,8 @@
       "stake_units": 0.5,
       "risk_flag": "OK",
       "rationale": "La schedina Premier League presenta metriche xG e quote a favore molto solide (+EV complessivo del 64.51%). Non emergono notizie di rilievo o problemi di formazione tali da invalidare i trend offensivi stimati dal modello.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -0.5,
       "clv_pct": null,
       "telegram_message_id": 401,
       "model_version": "v2.0"
@@ -300,8 +307,8 @@
       "stake_units": 3.0,
       "risk_flag": "OK",
       "rationale": "Il modello evidenzia un solido vantaggio statistico (EV 21.3%) per il BTTS in questa sfida di Premier League. Non emergono criticità da infortuni o notizie recenti che possano alterare il quadro tattico. Ottimo profilo di quota e probabilità.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -3.0,
       "clv_pct": null,
       "telegram_message_id": 400,
       "model_version": "v2.0"
@@ -317,8 +324,8 @@
       "stake_units": 0.57,
       "risk_flag": "REDUCE_STAKE",
       "rationale": "Nonostante il +EV elevato del modello, la quota di 4.15 per la combo 2+Over 1.5 su Tottenham-Bournemouth riflette una forte incertezza intrinseca. La mancanza di informazioni di contesto e l'alta variabilità del mercato suggeriscono prudenza: meglio ridurre lo stake.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -0.57,
       "clv_pct": null,
       "telegram_message_id": 399,
       "model_version": "v2.0"
@@ -334,8 +341,8 @@
       "stake_units": 0.95,
       "risk_flag": "REDUCE_STAKE",
       "rationale": "Il modello segnala un EV eccezionale e xG favorevoli, ma la soglia Over 3.5 in Premier League resta rischiosa. Non emergono infortuni critici dalle news, tuttavia la variabilità del mercato consiglia prudenza: meglio dimezzare lo stake.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -0.95,
       "clv_pct": null,
       "telegram_message_id": 362,
       "model_version": "v2.0"
@@ -402,8 +409,8 @@
       "stake_units": 0.92,
       "risk_flag": "REDUCE_STAKE",
       "rationale": "Nonostante l'alto EV (+24%), la scommessa richiede almeno 4 gol complessivi in una partita di Premier League (Fulham-Brighton) dove la varianza è elevata. Mancano dati meteo e non ci sono notizie di rilievo a supporto. Si consiglia prudenza dimezzando lo stake.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "WON",
+      "pnl_units": 1.7388,
       "clv_pct": null,
       "telegram_message_id": 281,
       "model_version": "v2.0"
@@ -436,8 +443,8 @@
       "stake_units": 1.86,
       "risk_flag": "OK",
       "rationale": "Il modello evidenzia un EV% eccezionale del 24.37% per la combo 1X + Over 1.5. L'assenza di notizie negative su infortuni o meteo, unita a metriche xG favorevoli, conferma la bontà della quota. Si procede con lo stake pieno consigliato.",
-      "status": "PENDING",
-      "pnl_units": 0.0,
+      "status": "LOST",
+      "pnl_units": -1.86,
       "clv_pct": null,
       "telegram_message_id": 279,
       "model_version": "v2.0"
