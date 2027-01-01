@@ -1,0 +1,99 @@
+{
+  "generated_at": "2027-01-01 17:11 UTC",
+  "live_settled_picks": 48,
+  "live_yield_pct": -37.43,
+  "live_avg_clv_pct": 18.36,
+  "live_win_rate_pct": 22.92,
+  "leagues": {
+    "I1": {
+      "best_half_life_days": 150.0,
+      "best_xg_blend_weight": 0.65,
+      "best_min_ev_single": 0.045,
+      "log_loss_1x2": 0.9991,
+      "brier_score_1x2": 0.1987,
+      "yield_pct": -16.4,
+      "avg_clv_pct": -5.95
+    },
+    "I2": {
+      "best_half_life_days": 180.0,
+      "best_xg_blend_weight": 0.55,
+      "best_min_ev_single": 0.035,
+      "log_loss_1x2": 1.0687,
+      "brier_score_1x2": 0.2152,
+      "yield_pct": -14.52,
+      "avg_clv_pct": -7.78
+    },
+    "E0": {
+      "best_half_life_days": 180.0,
+      "best_xg_blend_weight": 0.65,
+      "best_min_ev_single": 0.045,
+      "log_loss_1x2": 0.9949,
+      "brier_score_1x2": 0.1976,
+      "yield_pct": -3.73,
+      "avg_clv_pct": -5.32
+    },
+    "D1": {
+      "best_half_life_days": 150.0,
+      "best_xg_blend_weight": 0.65,
+      "best_min_ev_single": 0.045,
+      "log_loss_1x2": 1.0031,
+      "brier_score_1x2": 0.1996,
+      "yield_pct": -24.51,
+      "avg_clv_pct": -4.96
+    },
+    "SP1": {
+      "best_half_life_days": 150.0,
+      "best_xg_blend_weight": 0.65,
+      "best_min_ev_single": 0.035,
+      "log_loss_1x2": 0.9881,
+      "brier_score_1x2": 0.1957,
+      "yield_pct": -18.11,
+      "avg_clv_pct": -5.73
+    },
+    "F1": {
+      "best_half_life_days": 180.0,
+      "best_xg_blend_weight": 0.65,
+      "best_min_ev_single": 0.035,
+      "log_loss_1x2": 1.0017,
+      "brier_score_1x2": 0.1994,
+      "yield_pct": -13.05,
+      "avg_clv_pct": -5.52
+    },
+    "E1": {
+      "best_half_life_days": 150.0,
+      "best_xg_blend_weight": 0.65,
+      "best_min_ev_single": 0.035,
+      "log_loss_1x2": 1.0514,
+      "brier_score_1x2": 0.2112,
+      "yield_pct": -5.63,
+      "avg_clv_pct": -6.17
+    },
+    "N1": {
+      "best_half_life_days": 150.0,
+      "best_xg_blend_weight": 0.55,
+      "best_min_ev_single": 0.045,
+      "log_loss_1x2": 0.9704,
+      "brier_score_1x2": 0.1922,
+      "yield_pct": -4.82,
+      "avg_clv_pct": -5.03
+    },
+    "P1": {
+      "best_half_life_days": 150.0,
+      "best_xg_blend_weight": 0.55,
+      "best_min_ev_single": 0.045,
+      "log_loss_1x2": 0.9403,
+      "brier_score_1x2": 0.1844,
+      "yield_pct": -8.77,
+      "avg_clv_pct": -7.25
+    },
+    "B1": {
+      "best_half_life_days": 180.0,
+      "best_xg_blend_weight": 0.55,
+      "best_min_ev_single": 0.035,
+      "log_loss_1x2": 1.0133,
+      "brier_score_1x2": 0.2018,
+      "yield_pct": -21.11,
+      "avg_clv_pct": -7.02
+    }
+  }
+}
