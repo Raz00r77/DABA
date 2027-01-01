@@ -1,8 +1,8 @@
 {
-  "updated_at": "2027-01-01 04:37 UTC",
-  "total_picks": 64,
+  "updated_at": "2027-01-01 22:12 UTC",
+  "total_picks": 66,
   "settled_picks": 48,
-  "pending_picks": 16,
+  "pending_picks": 18,
   "wins": 11,
   "losses": 37,
   "win_rate_pct": 22.92,
@@ -143,6 +143,40 @@
     70.06
   ],
   "recent_picks": [
+    {
+      "id": 66,
+      "created_at": "2027-01-01T19:01:03.828085+00:00",
+      "pick_type": "SCHEDINA",
+      "total_odds": 4.99,
+      "min_acceptable_odds": 4.59,
+      "model_prob": 0.2179,
+      "expected_value": 0.0873,
+      "stake_units": 0.25,
+      "risk_flag": "REDUCE_STAKE",
+      "rationale": "La schedina ha un EV complessivo positivo dell'8.73%. Tuttavia, trattandosi di una multipla mista tra Ligue 1 e Serie A, la varianza è elevata e la leg su Frosinone-Bologna mostra un EV neutro. Si consiglia di dimezzare lo stake per gestire il rischio.",
+      "status": "PENDING",
+      "pnl_units": 0.0,
+      "clv_pct": null,
+      "telegram_message_id": 513,
+      "model_version": "v2.0"
+    },
+    {
+      "id": 65,
+      "created_at": "2027-01-01T19:00:52.633020+00:00",
+      "pick_type": "SINGLE",
+      "total_odds": 2.28,
+      "min_acceptable_odds": 2.05,
+      "model_prob": 0.4977,
+      "expected_value": 0.1347,
+      "stake_units": 0.55,
+      "risk_flag": "OK",
+      "rationale": "Il modello rileva un EV del 13.47% sull'Under 3.5 a quota 2.28 in Espanyol-Barcelona. Pur trattandosi di una Liga (SP1) e non di Serie A/B, i dati di input confermano l'assenza di rischi nascosti, infortuni o news critiche. Giocata solida e coerente con il vantaggio matematico.",
+      "status": "PENDING",
+      "pnl_units": 0.0,
+      "clv_pct": null,
+      "telegram_message_id": 512,
+      "model_version": "v2.0"
+    },
     {
       "id": 64,
       "created_at": "2026-12-31T18:32:16.047822+00:00",
@@ -617,40 +651,6 @@
       "pnl_units": 2.28,
       "clv_pct": -1.46,
       "telegram_message_id": 109,
-      "model_version": "v2.0"
-    },
-    {
-      "id": 36,
-      "created_at": "2026-12-14T10:18:39.548811+00:00",
-      "pick_type": "SINGLE",
-      "total_odds": 1.94,
-      "min_acceptable_odds": 1.58,
-      "model_prob": 0.6438,
-      "expected_value": 0.249,
-      "stake_units": 3.0,
-      "risk_flag": "OK",
-      "rationale": "Il modello indica un forte valore atteso (+EV 24.9%) sulla quota 1.94 per il BTTS. Non emergono problemi da infortuni, news o fattori esterni. La giocata rispetta i parametri di solidità quantitativa.",
-      "status": "LOST",
-      "pnl_units": -3.0,
-      "clv_pct": null,
-      "telegram_message_id": 104,
-      "model_version": "v2.0"
-    },
-    {
-      "id": 35,
-      "created_at": "2026-12-14T10:18:35.810468+00:00",
-      "pick_type": "SINGLE",
-      "total_odds": 1.89,
-      "min_acceptable_odds": 1.54,
-      "model_prob": 0.6609,
-      "expected_value": 0.2492,
-      "stake_units": 3.0,
-      "risk_flag": "OK",
-      "rationale": "Il modello evidenzia un valore atteso eccezionale (EV 24.92%) con una probabilità implicita solida. Gli xG previsti supportano pienamente il mercato Entrambe le Squadre a Segno (BTTS). Non emergono criticità da infortuni o notizie recenti. Giocata promossa a stake pieno.",
-      "status": "WON",
-      "pnl_units": 2.67,
-      "clv_pct": null,
-      "telegram_message_id": 103,
       "model_version": "v2.0"
     }
   ]
